@@ -18,7 +18,7 @@ Codes is an independent, single-owner development preview. Codex App Server runs
 
 ## Quick start
 
-Use a glibc-based Linux host (x86-64 or ARM64). Install Codex CLI as the Linux user who will run Codes. [Codex CLI setup](https://learn.chatgpt.com/docs/codex/cli)
+Use a glibc-based Linux host (x86-64 or ARM64). Install Codex CLI as the Linux user who will run Codes. [Codex CLI setup](https://learn.chatgpt.com/docs/codex/cli) · [Update Codex CLI for new models](docs/operations.md#update-codex-cli-for-new-models)
 
 ### Install Codes
 

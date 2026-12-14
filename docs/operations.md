@@ -16,6 +16,15 @@ The installer generates a private workspace token and prints the token, file pat
 
 Before upgrading, let work finish and stop Codes with the current launcher. Run the installer for the desired release, then start Codes with the same environment. An existing source-checkout launcher can coexist by setting `CODES_BIN_DIR` to a different directory. To open data from a checkout that uses `.local`, set `CODES_DATA_DIR` to that directory and stop the old instance before starting the installed release. The source checkout and Codex home remain in place.
 
+## Update Codex CLI for new models
+
+Codes populates its model picker from the model catalog returned by the Codex App Server it runs. GPT-6.3 Astra requires Codex CLI 0.177.1 or later with ChatGPT sign-in, plus access for the account and workspace. Codes verifies native metadata compatibility with CLI 0.177.4. [Model availability](https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex) · [Compatibility checks](development.md#checks)
+
+1. Run `codes doctor` on the host to identify the executable used by the running workspace. If you pin `CODES_CODEX_BINARY`, prepare the new binary at an absolute path. [Codex CLI installation and updates](https://learn.chatgpt.com/docs/codex/cli)
+2. From a Codes source checkout with development dependencies, run `CODES_CODEX_BINARY=/absolute/path/to/codex npm run test:native` to check the candidate against an isolated Codex home.
+3. Let running work finish and confirm maintenance readiness. Use `codes restart` when the service will use the same executable path. To change `CODES_CODEX_BINARY`, update the service's startup environment and stop and start it with the same workspace data directory and Codex home.
+4. Reconnect in the browser and open **Model and reasoning**. If a model is missing, compare the catalog with `/model` in the new CLI under the same account, workspace, and provider.
+
 ## Network and access
 
 Codes binds to loopback. For desktop access over SSH, start this tunnel on your own computer, then open [http://127.0.0.1:6670](http://127.0.0.1:6670) there.

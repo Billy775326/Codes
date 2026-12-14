@@ -27,7 +27,7 @@ The simulator uses synthetic conversations and viewable browser flows. A message
 
 Run `npx playwright install chromium` before browser checks or set `CODES_CHROME` to a suitable local Chrome executable. Browser tests use a temporary project, a test token, the simulator, and a local listener on port 19140. Direct Playwright invocations reuse the existing `dist` build.
 
-The [CI workflow](../.github/workflows/checks.yml) runs formatting, types, unit/integration, and browser checks. Native metadata smoke runs separately against CLI 0.166.0, 0.167.0, 0.168.0, and 0.172.0. Codes detects the installed App Server protocol and gates optional operations from reported capabilities. A matrix entry establishes metadata compatibility for that version.
+The [CI workflow](../.github/workflows/checks.yml) runs formatting, types, unit/integration, and browser checks. Native metadata smoke runs separately against CLI 0.166.0, 0.167.0, 0.168.0, 0.172.0, and 0.177.4. Codes detects the installed App Server protocol and gates optional operations from reported capabilities. A matrix entry establishes metadata compatibility for that version.
 
 ## Real Codex pilots
 

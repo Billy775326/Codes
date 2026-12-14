@@ -8,7 +8,7 @@ Codes 是面向单用户的 Linux 自托管 Codex 网页工作台。可以在浏
 
 ## 快速开始
 
-使用基于 glibc 的 Linux x86-64 或 ARM64 主机。请在运行 Codes 的 Linux 用户下安装 Codex CLI。[Codex CLI 安装文档](https://learn.chatgpt.com/docs/codex/cli)
+使用基于 glibc 的 Linux x86-64 或 ARM64 主机。请在运行 Codes 的 Linux 用户下安装 Codex CLI。[Codex CLI 安装文档](https://learn.chatgpt.com/docs/codex/cli) · [更新 Codex CLI 以获取新模型](operations.md#update-codex-cli-for-new-models)
 
 ### 安装 Codes
 
