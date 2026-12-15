@@ -20,14 +20,14 @@ CODES_RUNTIME=mock CODES_DATA_DIR="$codes_dev_data" CODES_HOST=127.0.0.1 CODES_P
 
 浏览器通过 HTTP 提交操作，通过 SSE 接收更新。Codes 的 Node.js 服务使用 JSONL 与 Codex App Server 通信。Codex 管理原生会话、工作目录、执行和有效配置。Codes 管理网页登录、草稿、队列和操作回执。[架构](../architecture.md) · [执行约定](../spec-coding.md)
 
-| 功能                     | 源码入口                                                                                                                                    | 对应测试                                                                 |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| 会话侧栏                 | [Conversations.tsx](../../src/web/Conversations.tsx)                                                                                        | [conversations.spec.ts](../../tests/browser/conversations.spec.ts)       |
-| 发送、排队和加入当前任务 | [useMessageDelivery.ts](../../src/web/useMessageDelivery.ts)、[service.ts](../../src/server/service.ts)                                     | [delivery.spec.ts](../../tests/browser/delivery.spec.ts)                 |
-| 历史分页和重连           | [useConversationTimeline.ts](../../src/web/useConversationTimeline.ts)、[conversation-history.ts](../../src/server/conversation-history.ts) | [history.spec.ts](../../tests/browser/history.spec.ts)                   |
-| 文件和变更               | [FilesPanel.tsx](../../src/web/FilesPanel.tsx)、[DiffView.tsx](../../src/web/DiffView.tsx)                                                  | [details.spec.ts](../../tests/browser/details.spec.ts)                   |
-| Codex 协议和配置         | [protocol.ts](../../src/codex/protocol.ts)、[native-configuration.ts](../../src/server/native-configuration.ts)                             | [native-configuration.test.ts](../../tests/native-configuration.test.ts) |
-| 启动器和安装脚本         | [codes.mjs](../../bin/codes.mjs)、[install.sh](../../scripts/install.sh)                                                                    | [smoke-install.sh](../../scripts/smoke-install.sh)                       |
+| 功能                     | 源码入口                                                                                                                                                                | 对应测试                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 会话侧栏                 | [Conversations.tsx](../../src/web/Conversations.tsx)                                                                                                                    | [conversations.spec.ts](../../tests/browser/conversations.spec.ts)       |
+| 发送、排队和加入当前任务 | [useMessageDelivery.ts](../../src/web/composer/useMessageDelivery.ts)、[service.ts](../../src/server/service.ts)                                                        | [delivery.spec.ts](../../tests/browser/delivery.spec.ts)                 |
+| 历史分页和重连           | [useConversationTimeline.ts](../../src/web/conversations/useConversationTimeline.ts)、[conversation-history.ts](../../src/server/conversations/conversation-history.ts) | [history.spec.ts](../../tests/browser/history.spec.ts)                   |
+| 文件和变更               | [FilesPanel.tsx](../../src/web/files/FilesPanel.tsx)、[DiffView.tsx](../../src/web/changes/DiffView.tsx)                                                                | [details.spec.ts](../../tests/browser/details.spec.ts)                   |
+| Codex 协议和配置         | [protocol.ts](../../src/codex/protocol.ts)、[native-configuration.ts](../../src/server/native-configuration.ts)                                                         | [native-configuration.test.ts](../../tests/native-configuration.test.ts) |
+| 启动器和安装脚本         | [codes.mjs](../../bin/codes.mjs)、[install.sh](../../scripts/install.sh)                                                                                                | [smoke-install.sh](../../scripts/smoke-install.sh)                       |
 
 ## 验证和提交
 

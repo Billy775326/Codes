@@ -11,7 +11,7 @@ Navigation selects a native conversation. The conversation owns reading and deli
 | Conversation header and workspace actions         | [WorkspaceHeader.tsx](../src/web/WorkspaceHeader.tsx)                                                   |
 | Composer configuration                            | [ComposerControls.tsx](../src/web/ComposerControls.tsx)                                                 |
 | Navigation and summary actions                    | [Conversations.tsx](../src/web/Conversations.tsx) and [sidebar state](conversation-sidebar.md)          |
-| File and document previews                        | [FilesPanel.tsx](../src/web/FilesPanel.tsx) and [files-panel.css](../src/web/files-panel.css)           |
+| File and document previews                        | [FilesPanel.tsx](../src/web/files/FilesPanel.tsx) and [files-panel.css](../src/web/files-panel.css)     |
 | Modal keyboard behavior                           | [InteractionDialog.tsx](../src/web/InteractionDialog.tsx)                                               |
 
 Use the shared palette for dark and light themes, including portaled dialogs. Light mode uses neutral gray surfaces, brighter fields and dialogs, and blue-gray selection highlights. Chat and code default to 14 px. The browser can choose 12–24 px for chat and 10–20 px for code. Theme and language preferences stay in the current browser. [Settings by function](configuration.md#settings-by-function)

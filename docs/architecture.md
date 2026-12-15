@@ -19,14 +19,23 @@ The service uses native structured messages for turns, reviews, permissions, app
 
 ## Responsibilities
 
-| Layer             | Owns                                                                                   | Entry points                                                                                                                                                                                                                  |
-| ----------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Native adapter    | Protocol discovery, runtime epoch, JSONL I/O, acknowledgement deadlines                | [protocol](../src/codex/protocol.ts), [driver](../src/codex/driver.ts), [RPC](../src/codex/rpc.ts)                                                                                                                            |
-| HTTP and events   | Host/Origin/session checks, feature routes, bounded bodies, snapshots and replay       | [HTTP](../src/server/http.ts), [routes](../src/server/routes), [events](../src/server/events.ts)                                                                                                                              |
-| Execution         | Verified project context, native dispatch, terminal correlation and durable receipts   | [service](../src/server/service.ts), [store](../src/server/store.ts)                                                                                                                                                          |
-| Interactions      | Runtime-bound approval and blocking question callbacks, durable asynchronous questions | [native interactions](../src/server/native-interactions.ts), [async questions](../src/server/async-questions.ts)                                                                                                              |
-| History and files | Scheduled native reads, working-tree and document previews, bounded project writes     | [read scheduler](../src/server/conversation-reads.ts), [history](../src/server/conversation-history.ts), [file management](../src/server/project-file-management.ts), [document previews](../src/server/document-previews.ts) |
-| Web client        | Drafts, responsive layout, active feed, and delivery controls                          | [workspace](../src/web/main.tsx), [timeline](../src/web/useConversationTimeline.ts), [delivery](../src/web/useMessageDelivery.ts), [layout](../src/web/useWorkspaceLayout.ts)                                                 |
+| Layer             | Owns                                                                                   | Entry points                                                                                                                                                                                                                                              |
+| ----------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Native adapter    | Protocol discovery, runtime epoch, JSONL I/O, acknowledgement deadlines                | [protocol](../src/codex/protocol.ts), [driver](../src/codex/driver.ts), [RPC](../src/codex/rpc.ts)                                                                                                                                                        |
+| HTTP and events   | Host/Origin/session checks, feature routes, bounded bodies, snapshots and replay       | [HTTP](../src/server/http.ts), [routes](../src/server/routes), [events](../src/server/events.ts)                                                                                                                                                          |
+| Execution         | Verified project context, native dispatch, terminal correlation and durable receipts   | [service](../src/server/service.ts), [store](../src/server/store.ts)                                                                                                                                                                                      |
+| Interactions      | Runtime-bound approval and blocking question callbacks, durable asynchronous questions | [native interactions](../src/server/interactions/native-interactions.ts), [async questions](../src/server/interactions/async-questions.ts)                                                                                                                |
+| History and files | Scheduled native reads, working-tree and document previews, bounded project writes     | [read scheduler](../src/server/conversations/conversation-reads.ts), [history](../src/server/conversations/conversation-history.ts), [file management](../src/server/project-file-management.ts), [document previews](../src/server/document-previews.ts) |
+| Web client        | Drafts, responsive layout, active feed, and delivery controls                          | [workspace](../src/web/main.tsx), [timeline](../src/web/conversations/useConversationTimeline.ts), [delivery](../src/web/composer/useMessageDelivery.ts), [layout](../src/web/useWorkspaceLayout.ts)                                                      |
+
+## Module boundaries
+
+The [dependency test](../tests/architecture.test.ts) checks source imports, including type imports. The web client and native adapter can each depend on shared contracts. The server composes the adapter and shared contracts. Shared code has no dependencies on those three layers. The graph must remain acyclic.
+
+- [Conversation management](../src/server/conversations/management.ts) owns rename and archive operations. Archive and queue dispatch share the [native turn check](../src/codex/turns.ts). An unknown turn status blocks both operations.
+- [Dispatch](../src/server/execution/dispatch.ts) handles native sends and reviews after admission. [Recovery](../src/server/execution/recovery.ts) matches history by turn or client message ID. A history read that outlives the execution lease cannot settle a replacement task.
+- [Conversation state](../src/web/conversations/useConversationState.ts) owns selection, cached views and sidebar summaries. [The feed](../src/web/conversations/useConversationFeed.ts) manages snapshot refresh, event ordering, text batching and cleanup on selection changes.
+- [Preview formats](../src/shared/document-previews.ts) classify file types. [Message links](../src/web/files/links.ts) resolve paths and project ownership for the UI. The server independently enforces access for every read.
 
 ## Execution and recovery
 
@@ -35,11 +44,13 @@ The service uses native structured messages for turns, reviews, permissions, app
 3. Native acceptance records the turn identity. The lease clears when a matching terminal event or confirmed history result proves the outcome. Stop requests interruption and waits for terminal evidence.
 4. A lost acknowledgement or dead runtime can leave the result unknown. **Check result** reconciles the original operation against recent native history. Restart preserves uncertainty and expires callbacks from the previous runtime.
 
+During reconciliation, [the transition](../src/server/execution/transition.ts) applies the receipt, queue settlement and conversation summary in one synchronous SQLite transaction. Only after commit does the service update the live view and publish the summary, state, interactions, queue and any recovered diff. A failed transaction leaves the previous receipt available for another check.
+
 Approvals and blocking questions are scoped to the live runtime epoch and request ID. Multiple signed-in browsers share their pending state. Asynchronous questions have their own persistent records. [Interaction behavior](conversation-workflow.md#answer-codex-questions)
 
 ## Queued messages and native branches
 
-The persisted queue and dispatcher live in [conversation-queue.ts](../src/server/conversation-queue.ts) and [message-queue.ts](../src/server/message-queue.ts). Entries carry text, attachment references, task mode, and configuration evidence. Automatic dispatch verifies readiness and the applicable Codex configuration. Native acceptance removes the queue entry while the task's receipt remains. Restart or uncertainty holds waiting work.
+The persisted queue and dispatcher live in [conversation-queue.ts](../src/server/queue/conversation-queue.ts) and [message-queue.ts](../src/server/queue/message-queue.ts). Entries carry text, attachment references, task mode, and configuration evidence. Automatic dispatch verifies readiness and the applicable Codex configuration. Native acceptance removes the queue entry while the task's receipt remains. Restart or uncertainty holds waiting work.
 
 Native fork creates a conversation through a completed turn. Branch identity and its operation receipt are separate from task execution receipts. The new conversation shares the project's current files. [Queue and fork controls](conversation-workflow.md)
 
@@ -76,7 +87,7 @@ SQLite schema 6 stores directory scopes, preferences where applicable, receipts,
 
 ## Compatibility and trust
 
-The [CI workflow](../.github/workflows/checks.yml) checks native metadata on CLI 0.166.0, 0.167.0, 0.168.0, and 0.172.0. The installed runtime's generated schema determines required and optional capabilities. Missing optional behavior is surfaced in the interface. [Development checks](development.md#checks)
+The [CI workflow](../.github/workflows/checks.yml) checks native metadata on CLI 0.166.0, 0.167.0, 0.168.0, 0.172.0, and 0.177.4. The installed runtime's generated schema determines required and optional capabilities. Missing optional behavior is surfaced in the interface. [Development checks](development.md#checks)
 
 Codes is a single-owner service. Its HTTP access rules protect workspace entry, while native sandbox and approval rules govern execution. Project writes validate registered paths and server-side permissions. Explicit out-of-scope previews are read-only and show a warning. [Access and hosting](operations.md#network-and-access) · [Files and changes](conversation-details.md)
 
