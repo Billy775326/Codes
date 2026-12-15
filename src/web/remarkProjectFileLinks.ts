@@ -31,6 +31,15 @@ export interface ProjectFileReference {
 
 export const encodeFilePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
+function messageFilePath(href: string) {
+  const pathname = href.split(/[?#]/, 1)[0]!.replace(/:\d+(?::\d+)?$/, '');
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return;
+  }
+}
+
 export function resolveMessageFile(
   href: string | undefined,
   projectPath: string | undefined,
@@ -40,13 +49,11 @@ export function resolveMessageFile(
   if (absolute) return absolute;
   if (!href || !projectPath || href.startsWith('/') || /^[a-z][a-z\d+.-]*:/i.test(href)) return;
   const relative = href.replace(/^(?:\.\/)+/, '');
-  try {
-    const pathname = decodeURIComponent(relative.split(/[?#]/, 1)[0]!);
-    if (!isHtmlFile(pathname) && !documentPreviewFormat(pathname)) return;
-    return resolveFile(encodeFilePath(projectPath.replace(/\/$/, '')) + '/' + relative);
-  } catch {
-    return;
-  }
+  const path = messageFilePath(relative);
+  if (!path) return;
+  const markdown = /\.(?:md|markdown)$/i.test(path);
+  if (!markdown && !isHtmlFile(path) && !documentPreviewFormat(path)) return;
+  return resolveFile(encodeFilePath(projectPath.replace(/\/$/, '')) + '/' + relative);
 }
 
 export function resolveProjectFile(
@@ -55,14 +62,8 @@ export function resolveProjectFile(
   includeServerPaths = false,
 ): ProjectFileReference | undefined {
   if (!href?.startsWith('/') || href.startsWith('//')) return;
-  let path: string;
-  try {
-    const pathname = href.split(/[?#]/, 1)[0]!.replace(/:\d+(?::\d+)?$/, '');
-    path = decodeURIComponent(pathname);
-  } catch {
-    return;
-  }
-  if (/[\\\x00-\x1f\x7f]/.test(path)) return;
+  const path = messageFilePath(href);
+  if (!path || /[\\\x00-\x1f\x7f]/.test(path)) return;
   if (
     path
       .slice(1)

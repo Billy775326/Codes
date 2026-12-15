@@ -26,7 +26,7 @@ Word parsing starts on demand, runs one at a time, and has a five-second parser 
 
 Recent folders and small text previews can appear while Codes checks for changes. The shared 2 MiB cache budget applies to those reads. Images and PDFs load on demand, and decoded image memory depends on pixel dimensions.
 
-Absolute Markdown file links and simple HTML anchors in Codex replies open local previews. Relative document and HTML links use the conversation's project. Current project files open in Files. A linked file outside that context opens a read-only dialog and leaves the draft in place. External web links open in a new tab.
+Codex replies can link to local files with Markdown links or simple HTML anchors. Codes resolves relative paths to Markdown (`.md`, `.markdown`), HTML, Word, and PDF files from the conversation's working directory. For example, `[Guide](docs/guide.md)` opens the file in **Files**. An absolute path outside the current project opens a read-only dialog and leaves the draft in place. External web links open in a new tab.
 
 For an explicit host path, use **Open server path**. Paths outside the usual project scope show a warning and are read-only. Opening files requires a signed-in browser and filesystem access under the service account. The embedded raster media endpoint restricts access to its preview scope.
 

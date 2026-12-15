@@ -177,6 +177,41 @@ test('external chat links open a separate tab and internal links stay in the wor
   await expect(page).toHaveURL(new URL('#details', ownPage).href);
 });
 
+test('relative Markdown links in replies open project previews and preserve the draft', async ({
+  page,
+}) => {
+  const { base } = await fixture(page, 0);
+  await writeFile(
+    join(base.context!.project.path, 'conversation-fixtures', 'draft notes.MARKDOWN'),
+    '# Relative draft\n',
+  );
+  base.thread.messages.find((item) => item.phase === 'final_answer')!.text = [
+    '[Read me](README.md#sample-project)',
+    '<a href="./conversation-fixtures/draft%20notes.MARKDOWN:1:2">Open draft</a>',
+    '[External](https://example.com/README.md)',
+    '[Outside project](../README.md)',
+  ].join('\n\n');
+  await reconnectUpdates(page);
+  const url = page.url();
+  const input = page.getByLabel('Message Codex');
+  await input.fill('Unsent draft');
+  const preview = page.getByRole('region', { name: 'File preview' });
+  await page.getByRole('button', { name: 'Read me', exact: true }).click();
+  await expect(preview).toContainText('A fixture for isolated browser acceptance.');
+  await page.getByRole('button', { name: 'Open draft', exact: true }).press('Enter');
+  await expect(preview).toContainText('Relative draft');
+  await expect(page).toHaveURL(url);
+  await expect(input).toHaveValue('Unsent draft');
+  await expect(page.getByRole('link', { name: 'External', exact: true })).toHaveAttribute(
+    'target',
+    '_blank',
+  );
+  await expect(page.getByRole('link', { name: 'Outside project' })).toHaveAttribute(
+    'href',
+    '../README.md',
+  );
+});
+
 test('reply links and Changes preview project files without navigating or showing hidden entries', async ({
   page,
 }) => {

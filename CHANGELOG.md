@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Open relative Markdown links in Codex replies in the file preview without leaving the conversation.
+
 ## [0.2.2] - 2026-11-27
 
 ### Added
