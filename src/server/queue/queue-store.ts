@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
-import type { QueueItem, QueuePayload, QueueState } from '../shared/types.js';
-import { AppError } from '../shared/errors.js';
+import type { QueueItem, QueuePayload, QueueState } from '../../shared/types.js';
+import { AppError } from '../../shared/errors.js';
 
 export const queueSchema = `
  CREATE TABLE IF NOT EXISTS queued_messages (

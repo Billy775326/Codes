@@ -1,8 +1,8 @@
-import { AppError } from '../shared/errors.js';
-import type { Attachment, Operation, QueuePayload } from '../shared/types.js';
+import { AppError } from '../../shared/errors.js';
+import type { Attachment, Operation, QueuePayload } from '../../shared/types.js';
 import type { MessageQueue } from './message-queue.js';
 import { legacyQueueReview } from './queue-store.js';
-import type { Store } from './store.js';
+import type { Store } from '../store.js';
 
 interface QueueExecution {
   isManaging(id: string): boolean;

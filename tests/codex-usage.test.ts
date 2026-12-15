@@ -161,8 +161,8 @@ it('separates unsupported and failed reads and drops replies from an old account
     activity: { status: 'unsupported' },
   });
   usage.invalidate();
-  let resolve!: (value: unknown) => void;
-  const result = new Promise<unknown>((done) => {
+  let resolve!: (value: Record<string, unknown>) => void;
+  const result = new Promise<Record<string, unknown>>((done) => {
     resolve = done;
   });
   call.mockReturnValueOnce(result);

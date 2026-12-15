@@ -1,8 +1,9 @@
+import { transaction } from '../persistence/transaction.js';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { Action, Message, Question } from '../shared/types.js';
-import type { OpenInteraction } from '../shared/conversation-activity.js';
-import { questionSourceItemId } from '../shared/question-replies.js';
+import type { Action, Message, Question } from '../../shared/types.js';
+import type { OpenInteraction } from '../../shared/conversation-activity.js';
+import { questionSourceItemId } from '../../shared/question-replies.js';
 
 type Entry = {
   id: string;
@@ -68,13 +69,13 @@ export class AsyncQuestions {
 
   observe(threadId: string, message: Message) {
     if (!hasQuestion(message)) return false;
-    return this.transaction(() => this.record(threadId, message));
+    return transaction(this.db, () => this.record(threadId, message));
   }
 
   observeHistory(threadId: string, messages: Message[]) {
     const questions = messages.filter(hasQuestion);
     if (!questions.length) return false;
-    return this.transaction(() => {
+    return transaction(this.db, () => {
       const seen = new Map<string, string>();
       let changed = false;
       for (const message of questions) {
@@ -98,19 +99,7 @@ export class AsyncQuestions {
   }
 
   confirmReply(threadId: string, replies: NonNullable<Message['answeredQuestions']>) {
-    return this.transaction(() => this.recordReplies(threadId, replies));
-  }
-
-  private transaction(record: () => boolean) {
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      const changed = record();
-      this.db.exec('COMMIT');
-      return changed;
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    return transaction(this.db, () => this.recordReplies(threadId, replies));
   }
 
   private record(threadId: string, message: Message) {

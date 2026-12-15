@@ -21,6 +21,8 @@ function fixture() {
   return { driver, response, configuration: new NativeConfiguration(driver) };
 }
 
+function reorder(value: Record<string, unknown>): Record<string, unknown>;
+function reorder(value: unknown): unknown;
 function reorder(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(reorder);
   if (!value || typeof value !== 'object') return value;

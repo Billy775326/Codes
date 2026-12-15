@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { record } from '../shared/errors.js';
-import type { State } from '../shared/types.js';
+import { record } from '../../shared/errors.js';
+import type { State } from '../../shared/types.js';
 
 export const nativeStatus = z.discriminatedUnion('type', [
   z.object({ type: z.literal('notLoaded') }),
@@ -28,5 +28,5 @@ export function nativeThreadState(raw: unknown): State {
   }
 }
 
-export const terminal = (status: unknown) =>
-  ['completed', 'failed', 'interrupted'].includes(String(status));
+export const terminal = (status: unknown): status is 'completed' | 'failed' | 'interrupted' =>
+  status === 'completed' || status === 'failed' || status === 'interrupted';

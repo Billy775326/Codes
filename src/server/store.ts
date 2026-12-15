@@ -1,3 +1,4 @@
+import { transaction } from './persistence/transaction.js';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, chmodSync } from 'node:fs';
@@ -15,8 +16,8 @@ import { limits, sameSettings } from '../shared/types.js';
 import { parseQuestionReplies } from '../shared/question-replies.js';
 import { settingsSchema, settingsProfileSchema } from '../shared/settings.js';
 import { AppError } from '../shared/errors.js';
-import { QueueStore } from './queue-store.js';
-import { migrateDatabase } from './database-migrations.js';
+import { QueueStore } from './queue/queue-store.js';
+import { migrateDatabase } from './persistence/database-migrations.js';
 
 const retainedTurnUsage = 1000;
 const projectArchiveStatus =
@@ -153,15 +154,21 @@ export class Store {
     return archived ? { ...project, archived: true } : project;
   }
   rebindThreadDirectory(threadId: string, projectId: string) {
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
+    transaction(this.db, () => {
       this.queue.blockOldDirectoryAttachments(threadId);
       this.db.prepare('UPDATE threads SET project_id=? WHERE id=?').run(projectId, threadId);
-      this.db.exec('COMMIT');
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    });
+  }
+  hasUnsettledWork() {
+    return !!this.db
+      .prepare(
+        `SELECT 1 FROM operations WHERE state IN ('dispatching','acknowledged','unknown')
+       UNION ALL SELECT 1 FROM queued_messages WHERE state IN ('dispatching','sent') LIMIT 1`,
+      )
+      .get();
+  }
+  transaction<T extends boolean | void>(write: () => T): T {
+    return transaction<T>(this.db, write);
   }
   renameProject(id: string, name: string) {
     this.db.prepare('UPDATE projects SET name=? WHERE id=?').run(name, id);

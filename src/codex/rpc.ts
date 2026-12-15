@@ -16,7 +16,7 @@ export class Rpc extends EventEmitter {
   private pending = new Map<
     number,
     {
-      resolve: (value: any) => void;
+      resolve: (value: unknown) => void;
       reject: (error: Error) => void;
       timer: ReturnType<typeof setTimeout>;
     }
@@ -71,7 +71,7 @@ export class Rpc extends EventEmitter {
       this.fail(new AppError('RUNTIME_OFFLINE', 'The CLI connection failed.', 503, true)),
     );
   }
-  request(method: string, params: unknown, timeoutMs = this.timeoutMs): Promise<any> {
+  request(method: string, params: unknown, timeoutMs = this.timeoutMs): Promise<unknown> {
     if (this.failure) return Promise.reject(this.failure);
     if (this.pending.size >= 64)
       return Promise.reject(new AppError('RUNTIME_BUSY', 'Too many CLI requests.', 429));

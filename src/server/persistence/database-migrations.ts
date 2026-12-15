@@ -2,9 +2,9 @@ import { closeSync, openSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { AppError } from '../shared/errors.js';
-import { legacyQueueReview, queueSchema } from './queue-store.js';
-import { asyncQuestionSchema } from './async-questions.js';
+import { AppError } from '../../shared/errors.js';
+import { legacyQueueReview, queueSchema } from '../queue/queue-store.js';
+import { asyncQuestionSchema } from '../interactions/async-questions.js';
 
 export const databaseVersion = 6;
 

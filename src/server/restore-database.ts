@@ -10,7 +10,7 @@ import {
   migrateDatabase,
   requiredColumns,
   verifySchema,
-} from './database-migrations.js';
+} from './persistence/database-migrations.js';
 
 export const pendingRestoreFile = 'restore-pending.sqlite';
 

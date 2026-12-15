@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
-import { AsyncQuestions, asyncQuestionSchema } from '../src/server/async-questions';
+import { AsyncQuestions, asyncQuestionSchema } from '../src/server/interactions/async-questions';
 import { nativeMessage } from '../src/server/transcript';
 
 const title = 'Which direction should I use?';

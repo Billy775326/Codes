@@ -1,5 +1,5 @@
-import type { Thread } from '../shared/types.js';
-import type { Store } from './store.js';
+import type { Thread } from '../../shared/types.js';
+import type { Store } from '../store.js';
 
 export function pauseQueueAfterTurn(store: Store, id: string, outcome: string | undefined) {
   if (outcome === 'failed' || outcome === 'interrupted')

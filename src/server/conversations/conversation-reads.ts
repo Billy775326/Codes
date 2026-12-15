@@ -1,7 +1,7 @@
-import { deferred } from '../shared/deferred.js';
+import { deferred } from '../../shared/deferred.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { AppError } from '../shared/errors.js';
-import { readPhase, readQueue } from './read-diagnostics.js';
+import { AppError } from '../../shared/errors.js';
+import { readPhase, readQueue } from '../read-diagnostics.js';
 
 const maxConcurrent = 2;
 const maxWaiting = 24;

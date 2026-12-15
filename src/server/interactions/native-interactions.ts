@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import type { Driver } from '../codex/driver.js';
-import { AppError } from '../shared/errors.js';
-import { limits, type Action, type Thread } from '../shared/types.js';
-import type { Store } from './store.js';
+import type { Driver } from '../../codex/driver.js';
+import { AppError } from '../../shared/errors.js';
+import { limits, type Action, type Thread } from '../../shared/types.js';
+import type { Store } from '../store.js';
 
 export type ActionResolution = { decision?: string; answers?: Record<string, string> };
 

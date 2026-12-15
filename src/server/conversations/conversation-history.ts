@@ -1,11 +1,12 @@
-import type { Driver } from '../codex/driver.js';
-import { AppError, record } from '../shared/errors.js';
-import { activeTurn } from '../shared/conversation-activity.js';
-import { limits, type Message, type State, type TurnInfo } from '../shared/types.js';
-import type { Images } from './images.js';
-import { readPhase } from './read-diagnostics.js';
+import { unmaterializedThread, turnPage, type NativeTurn } from '../../codex/turns.js';
+import type { Driver } from '../../codex/driver.js';
+import { AppError, record } from '../../shared/errors.js';
+import { activeTurn } from '../../shared/conversation-activity.js';
+import { limits, type Message, type State, type TurnInfo } from '../../shared/types.js';
+import type { Images } from '../images.js';
+import { readPhase } from '../read-diagnostics.js';
 import { nativeThreadState, terminal } from './native-thread-status.js';
-import { nativeMessage as item, nativeTurn } from './transcript.js';
+import { nativeMessage as item, nativeTurn } from '../transcript.js';
 
 const nativeHistoryItemPageSize = 1;
 const nativeHistoryItemLimit = 2000;
@@ -56,10 +57,12 @@ export async function readConversationHistory(
       'The conversation no longer belongs to this project.',
       403,
     );
-  const hydrate = async (turns: any[]): Promise<Message[] | undefined> => {
+  const hydrate = async (turns: NativeTurn[]): Promise<Message[] | undefined> => {
     const messages: Message[] = [];
     let messageBytes = 0;
-    const append = (entry: any, turn: any) => {
+    const append = (entry: unknown, turn: NativeTurn) => {
+      if (!record(entry) || !record(entry.item))
+        throw new AppError('PROTOCOL_ERROR', 'Invalid history item.', 502);
       const mapped = item(
         entry.item,
         turn.id,
@@ -81,8 +84,6 @@ export async function readConversationHistory(
       return true;
     };
     for (const turn of turns) {
-      if (typeof turn.id !== 'string')
-        throw new AppError('PROTOCOL_ERROR', 'Invalid turn identity.', 502);
       if (turn.itemsView === 'full') {
         if (!Array.isArray(turn.items))
           throw new AppError('PROTOCOL_ERROR', 'Invalid full turn history.', 502);
@@ -99,7 +100,10 @@ export async function readConversationHistory(
           limit: nativeHistoryItemPageSize,
           sortDirection: 'asc',
         });
-        if (!Array.isArray(items.data))
+        if (
+          !Array.isArray(items.data) ||
+          (items.nextCursor != null && typeof items.nextCursor !== 'string')
+        )
           throw new AppError('PROTOCOL_ERROR', 'Invalid item history.', 502);
         for (const entry of items.data) if (!append(entry, turn)) return;
         next = items.nextCursor ?? undefined;
@@ -122,9 +126,9 @@ export async function readConversationHistory(
   const legacy = thread.historyMode === 'legacy' || !driver.supports('itemHistory');
   let pageLimit: number = legacy ? 1 : limits.page;
   for (;;) {
-    let page;
+    let response;
     try {
-      page = await call('thread/turns/list', {
+      response = await call('thread/turns/list', {
         threadId: id,
         cursor,
         limit: pageLimit,
@@ -133,14 +137,7 @@ export async function readConversationHistory(
       });
     } catch (error) {
       // Some native threads materialize on their first turn.
-      if (
-        !continuation &&
-        error instanceof AppError &&
-        error.code === 'CLI_ERROR' &&
-        error.message.includes(
-          'is not materialized yet; thread/turns/list is unavailable before first user message',
-        )
-      )
+      if (!continuation && unmaterializedThread(error))
         return {
           messages: [] as Message[],
           olderCursor: null,
@@ -152,12 +149,8 @@ export async function readConversationHistory(
         };
       throw error;
     }
-    if (!Array.isArray(page.data))
-      throw new AppError('PROTOCOL_ERROR', 'Invalid conversation history.', 502);
-    for (const value of [page.nextCursor, page.backwardsCursor])
-      if (value != null && typeof value !== 'string')
-        throw new AppError('PROTOCOL_ERROR', 'Invalid history continuation.', 502);
-    const turns: any[] = direction === 'newer' ? page.data.slice() : page.data.slice().reverse();
+    const page = turnPage(response);
+    const turns = direction === 'newer' ? page.turns : page.turns.slice().reverse();
     const messages = await hydrate(turns);
     if (messages) {
       const latest = turns.at(-1);
@@ -184,10 +177,10 @@ export async function readConversationHistory(
             : latest?.status === 'inProgress'
               ? 'unknown'
               : 'idle') as State,
-        turns: turns.map(nativeTurn) as TurnInfo[],
+        turns: turns.map(nativeTurn),
         interruptedTurns: turns
           .filter((turn) => turn.status === 'failed' || turn.status === 'interrupted')
-          .map((turn) => turn.id) as string[],
+          .map((turn) => turn.id),
       };
     }
     if (pageLimit === 1 || turns.length <= 1)

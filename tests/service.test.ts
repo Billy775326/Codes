@@ -606,11 +606,51 @@ it('reconciles a lost acknowledgement and lost terminal notification by client m
   await expect(
     service.send(thread.id, randomUUID(), 'duplicate?', thread.settings),
   ).rejects.toMatchObject({ code: 'EXECUTION_UNKNOWN' });
+  const publish = vi.spyOn(service.events, 'publish');
+  vi.spyOn(service.store, 'saveThread').mockImplementationOnce(() => {
+    throw new Error('simulated write failure');
+  });
+  await expect(service.reconcile(thread.id)).rejects.toThrow('simulated write failure');
+  expect(service.store.operation(id)?.state).toBe('unknown');
+  expect(thread.pending?.id).toBe(id);
+  expect(publish).not.toHaveBeenCalled();
+
   await service.reconcile(thread.id);
   expect(thread.state).toBe('completed');
   expect(thread.pending).toBeUndefined();
   expect(service.store.operation(id)?.state).toBe('completed');
+  const updates = publish.mock.calls
+    .filter(([, , owner]) => owner === thread.id)
+    .map(([kind]) => kind);
+  for (const kind of ['summary', 'state', 'actions', 'queue', 'diff'])
+    expect(updates.filter((event) => event === kind)).toHaveLength(1);
   expect(thread.messages.filter((m) => m.kind === 'user')).toHaveLength(1);
+});
+it('discards a delayed history check after the next task acquires the lease', async () => {
+  const { service, thread } = await fixture();
+  await service.send(thread.id, randomUUID(), '[hold] first', thread.settings);
+  const previous = await service.history(thread.id);
+  let resume!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const history = vi.spyOn(service, 'history').mockImplementationOnce(async () => {
+    await waiting;
+    return previous;
+  });
+  const recovery = service.reconcile(thread.id);
+  await until(() => history.mock.calls.length === 1);
+  await service.interrupt(thread.id);
+  await until(() => thread.state === 'interrupted');
+  const next = randomUUID();
+  await service.send(thread.id, next, '[hold] second', thread.settings);
+  const publish = vi.spyOn(service.events, 'publish');
+  resume();
+  await recovery;
+  expect(publish).not.toHaveBeenCalled();
+  expect(thread.pending?.id).toBe(next);
+  expect(service.store.active(thread.id)?.id).toBe(next);
+  await service.interrupt(thread.id);
 });
 it('ignores terminal events for a different turn when clearing an execution lease', async () => {
   const { service, thread } = await fixture();

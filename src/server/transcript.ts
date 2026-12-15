@@ -1,3 +1,4 @@
+import type { NativeTurn } from '../codex/turns.js';
 import { limits, type Message, type TurnInfo, type ImageAttachment } from '../shared/types.js';
 import { record } from '../shared/errors.js';
 import { parseQuestionReplies } from '../shared/question-replies.js';
@@ -11,7 +12,7 @@ const finiteTime = (value: unknown): value is number =>
   value <= Number.MAX_SAFE_INTEGER / 1000;
 
 /** Unknown native timing stays absent; never substitute browser load/arrival time. */
-export function nativeTurn(raw: any): TurnInfo {
+export function nativeTurn(raw: NativeTurn): TurnInfo {
   return {
     id: raw.id,
     ...(typeof raw.status === 'string' ? { status: raw.status } : {}),
@@ -21,7 +22,7 @@ export function nativeTurn(raw: any): TurnInfo {
   };
 }
 export function nativeMessage(
-  raw: any,
+  raw: unknown,
   turnId: string,
   imageReference?: (path: string) => ImageAttachment | undefined,
   lifecycle?: 'inProgress' | 'completed',

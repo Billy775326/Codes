@@ -56,7 +56,7 @@ describe('CLI JSONL transport', () => {
     const bytes = Buffer.from(JSON.stringify({ id: 1, result: { text } }) + '\n');
     for (let offset = 0; offset < bytes.length; offset += 64 * 1024)
       output.write(bytes.subarray(offset, offset + 64 * 1024));
-    expect((await pending).text.length).toBe(text.length);
+    await expect(pending).resolves.toEqual({ text });
     const next = rpc.request('hello', {});
     output.write('{"id":2,"result":{"ok":true}}\n');
     await expect(next).resolves.toEqual({ ok: true });

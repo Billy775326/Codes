@@ -1,3 +1,8 @@
+import { ConversationManagement } from './conversations/management.js';
+import { dispatchTurn } from './execution/dispatch.js';
+import { hasUnfinishedTurn, isNativeTurn, type NativeInput } from '../codex/turns.js';
+import { persistTransition } from './execution/transition.js';
+import type { RecoveryHistory } from './execution/recovery.js';
 import { WorkspaceConfiguration } from './workspace-settings.js';
 import { directoryStatus, directoryError } from './project-context.js';
 import { nativeExecutionSettings } from './native-configuration.js';
@@ -9,9 +14,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Driver } from '../codex/driver.js';
 import { Store } from './store.js';
 import { Events } from './events.js';
-import { MessageQueue } from './message-queue.js';
-import { ConversationQueue } from './conversation-queue.js';
-import { pauseQueueAfterTurn, settleQueuedOperations } from './queue-transitions.js';
+import { MessageQueue } from './queue/message-queue.js';
+import { ConversationQueue } from './queue/conversation-queue.js';
+import { pauseQueueAfterTurn, settleQueuedOperations } from './queue/queue-transitions.js';
 import { ProjectFiles } from './project-files.js';
 import { ProjectFileManagement } from './project-file-management.js';
 import type { GlobalInstructions, ProjectInstructions } from '../shared/project-instructions.js';
@@ -20,18 +25,22 @@ import { CodexAccount } from './codex-account.js';
 import { CodexUsage } from './codex-usage.js';
 import { CodexDeviceLogin } from './codex-device-login.js';
 import { ModelSettings } from './model-settings.js';
-import { AsyncQuestions } from './async-questions.js';
-import { NativeInteractions, type ActionResolution } from './native-interactions.js';
+import { AsyncQuestions } from './interactions/async-questions.js';
+import { NativeInteractions, type ActionResolution } from './interactions/native-interactions.js';
 import { encodeQuestionReplies } from '../shared/question-replies.js';
 import { nativeMessage as item, nativeTurn } from './transcript.js';
-import { readConversationHistory } from './conversation-history.js';
-import { ConversationReads } from './conversation-reads.js';
+import { readConversationHistory } from './conversations/conversation-history.js';
+import { ConversationReads } from './conversations/conversation-reads.js';
 import {
   NativeConversationDirectory,
   type ConversationFilters,
   nativeConversation,
-} from './native-conversation-directory.js';
-import { nativeThreadState as state, nativeStatus, terminal } from './native-thread-status.js';
+} from './conversations/native-conversation-directory.js';
+import {
+  nativeThreadState as state,
+  nativeStatus,
+  terminal,
+} from './conversations/native-thread-status.js';
 import { z } from 'zod';
 import { AppError, record } from '../shared/errors.js';
 import {
@@ -59,7 +68,7 @@ export class Service {
   private readonly appliedNativeConfig = new WeakMap<Thread, string>();
   private readonly reads = new ConversationReads();
   private admission: Promise<void> = Promise.resolve();
-  private managing = new Set<string>();
+  private readonly management: ConversationManagement;
   readonly queue: MessageQueue;
   private readonly conversationQueue: ConversationQueue;
   readonly modelSettings: ModelSettings;
@@ -90,6 +99,11 @@ export class Service {
       observe: (row, archived, revision, scope) =>
         this.importConversation(row, archived, revision, scope),
     });
+    this.management = new ConversationManagement(store, driver, this.nativeDirectory, {
+      owner: (id) => this.conversationOwner(id),
+      observe: (id, change, force) => this.observeConversation(id, change, force),
+      unload: (id) => this.loaded.delete(id),
+    });
     this.projectFiles = new ProjectFiles(
       store,
       (id) => this.project(id),
@@ -106,7 +120,7 @@ export class Service {
         this.emitActions(id);
       },
       emit: (id) => this.emitActions(id),
-      boundary: (thread) => this.boundary(thread),
+      boundary: (thread) => this.commitConversation(thread),
     });
     this.modelSettings = new ModelSettings(driver);
     this.codexAccount = new CodexAccount(driver);
@@ -124,7 +138,7 @@ export class Service {
           this.sending.has(id) ||
           store.active(id) ||
           store.steers(id).length ||
-          this.managing.has(id) ||
+          this.management.busy.has(id) ||
           store.pendingManagement(id)
         )
           return false;
@@ -157,27 +171,7 @@ export class Service {
           this.queue.notify(id);
           return false;
         }
-        const page = await this.driver
-          .call('thread/turns/list', {
-            threadId: id,
-            limit: 1,
-            itemsView: 'notLoaded',
-            sortDirection: 'desc',
-          })
-          .catch((error) => {
-            if (
-              error instanceof AppError &&
-              error.code === 'CLI_ERROR' &&
-              error.message.includes(
-                'is not materialized yet; thread/turns/list is unavailable before first user message',
-              )
-            )
-              return { data: [] };
-            throw error;
-          });
-        if (!Array.isArray(page.data))
-          throw new AppError('PROTOCOL_ERROR', 'Invalid native readiness metadata.', 502);
-        if (page.data[0]?.status === 'inProgress') {
+        if (await hasUnfinishedTurn(this.driver, id)) {
           store.queue.pauseForReview(id, 'The last native task has no confirmed result.');
           this.queue.notify(id);
           return false;
@@ -197,7 +191,7 @@ export class Service {
       () => !!this.maintenance,
     );
     this.conversationQueue = new ConversationQueue(store, this.queue, {
-      isManaging: (id) => this.managing.has(id),
+      isManaging: (id) => this.management.busy.has(id),
       requireAdmission: () => this.requireTaskAdmission(),
       checkSteering: async (id) => {
         const thread = this.cache.get(id);
@@ -219,7 +213,8 @@ export class Service {
       this.events.publish('runtime', this.system());
       catalogChanged();
     });
-    driver.on('notification', (event) => {
+    driver.on('notification', (event: unknown) => {
+      if (!record(event) || typeof event.method !== 'string') return;
       if (event.method === 'account/login/completed') {
         const { loginId, success } = event.params ?? {};
         if (typeof loginId === 'string' && typeof success === 'boolean')
@@ -236,7 +231,7 @@ export class Service {
         this.events.publish('codex-account', {});
         catalogChanged();
       }
-      this.notification(event);
+      this.notification({ method: event.method, params: event.params });
     });
     driver.on('request', (event) =>
       this.interactions.request(event, this.cache.get(event.params?.threadId)),
@@ -248,7 +243,7 @@ export class Service {
       this.modelSettings.invalidateCatalogs();
       this.loaded.clear();
       store.queue.pauseAll('The runtime stopped. Review outcomes before resuming.');
-      for (const id of store.queue.pendingThreads()) this.queue.notify(id);
+      for (const id of store.queue.pendingThreads()) if (!this.cache.has(id)) this.queue.notify(id);
       for (const thread of this.cache.values()) {
         this.clearCompaction(thread, 'unknown');
         for (const steer of store.steers(thread.id)) store.update(steer.id, 'unknown');
@@ -258,8 +253,7 @@ export class Service {
           store.update(thread.pending.id, 'unknown');
           thread.state = 'unknown';
         }
-        this.boundary(thread);
-        this.queue.notify(thread.id);
+        this.commitConversation(thread);
       }
       this.interactions.clear();
       this.events.publish('runtime', this.system());
@@ -301,21 +295,10 @@ export class Service {
             expiresAt: maintenance.expiresAt,
             ready:
               !this.sending.size &&
-              !this.managing.size &&
+              !this.management.busy.size &&
               !this.interactions.size &&
               !this.codexUsage.redeeming &&
-              !this.store.db
-                .prepare(
-                  `SELECT 1 FROM operations
-                WHERE state IN ('dispatching','acknowledged','unknown') LIMIT 1`,
-                )
-                .get() &&
-              !this.store.db
-                .prepare(
-                  `SELECT 1 FROM queued_messages
-                WHERE state IN ('dispatching','sent') LIMIT 1`,
-                )
-                .get(),
+              !this.store.hasUnsettledWork(),
           }
         : undefined,
     };
@@ -641,139 +624,16 @@ export class Service {
       saved = this.store.thread(id)!;
       this.queue.notify(id);
     }
-    return { saved, native: response.thread };
+    return { saved, native: response.thread, row };
   }
-  async rename(id: string, operationId: string, name: string) {
-    const input = { name };
-    const receipt = this.store.existing(operationId, id, 'rename', input);
-    if (receipt) {
-      if (receipt.state !== 'completed')
-        throw new AppError(
-          'MANAGEMENT_UNKNOWN',
-          'The rename result is not confirmed. Refresh the conversation list.',
-          409,
-        );
-      return this.store.thread(id)!;
-    }
-    if (this.managing.has(id) || this.store.pendingManagement(id))
-      throw new AppError(
-        'MANAGEMENT_BUSY',
-        'Wait for the current conversation change to finish.',
-        409,
-      );
-    this.managing.add(id);
-    try {
-      await this.conversationOwner(id);
-      this.store.begin(operationId, id, 'rename', input);
-      await this.driver.call('thread/name/set', { threadId: id, name });
-      this.store.update(operationId, 'completed');
-      return this.observeConversation(id, { title: name })!;
-    } catch (error) {
-      if (this.store.operation(operationId))
-        this.store.update(
-          operationId,
-          error instanceof AppError && !error.uncertain ? 'failed' : 'unknown',
-        );
-      throw error;
-    } finally {
-      this.managing.delete(id);
-    }
+  rename(id: string, operationId: string, name: string) {
+    return this.management.rename(id, operationId, name);
   }
-  async archive(id: string, operationId: string, archived: boolean) {
-    const input = { archived };
-    const receipt = this.store.existing(operationId, id, 'archive', input);
-    if (receipt) {
-      if (receipt.state !== 'completed')
-        throw new AppError(
-          'MANAGEMENT_UNKNOWN',
-          'The archive result is not confirmed. Refresh its status before continuing.',
-          409,
-        );
-      return this.store.thread(id)!;
-    }
-    if (this.managing.has(id) || this.store.pendingManagement(id))
-      throw new AppError(
-        'MANAGEMENT_BUSY',
-        'Check the pending conversation change before trying again.',
-        409,
-      );
-    this.managing.add(id);
-    try {
-      const { saved, native } = await this.conversationOwner(id);
-      if (
-        this.store.active(id) ||
-        this.store.steers(id).length ||
-        this.store.queue.count(id) ||
-        native.status?.type === 'active'
-      )
-        throw new AppError(
-          'CONVERSATION_ACTIVE',
-          'Stop the current task and confirm its result before archiving this conversation.',
-          409,
-        );
-      if (!!saved.archived === archived) return saved;
-      if (archived) {
-        try {
-          const page = await this.driver.call('thread/turns/list', {
-            threadId: id,
-            limit: 1,
-            itemsView: 'notLoaded',
-            sortDirection: 'desc',
-          });
-          if (!Array.isArray(page.data))
-            throw new AppError('PROTOCOL_ERROR', 'Invalid active-turn metadata.', 502);
-          if (page.data[0]?.status === 'inProgress')
-            throw new AppError(
-              'CONVERSATION_ACTIVE',
-              'The native conversation still has an unfinished turn. Confirm its result before archiving.',
-              409,
-            );
-        } catch (error) {
-          if (!(
-            error instanceof AppError &&
-            error.code === 'CLI_ERROR' &&
-            error.message.includes(
-              'is not materialized yet; thread/turns/list is unavailable before first user message',
-            )
-          ))
-            throw error;
-        }
-      }
-      this.store.begin(
-        operationId,
-        id,
-        'archive',
-        input,
-        JSON.stringify({ archived, epoch: this.driver.epoch }),
-      );
-      this.observeConversation(id, {}, true);
-      await this.driver.call(archived ? 'thread/archive' : 'thread/unarchive', { threadId: id });
-      this.store.update(operationId, 'completed');
-      this.loaded.delete(id);
-      return this.observeConversation(id, { archived })!;
-    } catch (error) {
-      const receipt = this.store.operation(operationId);
-      if (receipt?.state === 'completed') return this.store.thread(id)!;
-      if (receipt) {
-        this.store.update(
-          operationId,
-          error instanceof AppError && !error.uncertain ? 'failed' : 'unknown',
-        );
-        this.observeConversation(id, {}, true);
-      }
-      throw error;
-    } finally {
-      this.managing.delete(id);
-    }
+  archive(id: string, operationId: string, archived: boolean) {
+    return this.management.archive(id, operationId, archived);
   }
-  async checkManagement(id: string) {
-    const { saved, native } = await this.conversationOwner(id);
-    const operation = this.store.pendingManagement(id);
-    if (!operation) return saved;
-    const row = nativeConversation(native)!;
-    return this.observeConversation(id, {
-      archived: await this.nativeDirectory.archived(row, Date.now() + 20_000, 'MANAGEMENT_UNKNOWN'),
-    })!;
+  checkManagement(id: string) {
+    return this.management.checkManagement(id);
   }
   async create(projectId: string, settings: Settings = {}, forExecution = false) {
     const project = await this.requireProject(projectId);
@@ -807,7 +667,7 @@ export class Service {
     this.loaded.add(thread.id);
     this.appliedNativeConfig.set(thread, native.key);
     await this.remember(thread);
-    this.boundary(thread);
+    this.commitConversation(thread);
     return thread;
   }
   private remember(thread: Thread) {
@@ -842,7 +702,7 @@ export class Service {
   saveConversationSettings(id: string, revision: number, settings: Settings) {
     const saved = this.store.thread(id);
     if (!saved) throw new AppError('THREAD_NOT_FOUND', 'Conversation not found.', 404);
-    if (saved.archived || saved.managementPending || this.managing.has(id))
+    if (saved.archived || saved.managementPending || this.management.busy.has(id))
       throw new AppError(
         'MANAGEMENT_BUSY',
         'Restore or finish managing this conversation before changing its settings.',
@@ -1058,7 +918,7 @@ export class Service {
   }
   async retryWriter(id: string) {
     if (
-      this.managing.has(id) ||
+      this.management.busy.has(id) ||
       this.store.pendingManagement(id) ||
       this.store.active(id) ||
       this.store.steers(id).length
@@ -1068,7 +928,7 @@ export class Service {
         'Finish or verify the existing operation before checking ownership.',
         409,
       );
-    this.managing.add(id);
+    this.management.busy.add(id);
     try {
       const thread = await this.read(id);
       const { saved } = await this.conversationOwner(id, 10000);
@@ -1090,19 +950,19 @@ export class Service {
         thread.resolvedModel = typeof resumed.model === 'string' ? resumed.model : undefined;
       }
       thread.writerConflict = false;
-      this.boundary(thread);
+      this.commitConversation(thread);
       return thread;
     } catch (error) {
       if (error instanceof AppError && error.code === 'THREAD_WRITER_BUSY') {
         const thread = this.cache.get(id);
         if (thread) {
           thread.writerConflict = true;
-          this.boundary(thread);
+          this.commitConversation(thread);
         }
       }
       throw error;
     } finally {
-      this.managing.delete(id);
+      this.management.busy.delete(id);
     }
   }
   async fork(id: string, operationId: string, lastTurnId: string) {
@@ -1124,9 +984,9 @@ export class Service {
       );
     }
     await this.driver.requireFeature('branch', 'Conversation branching');
-    if (this.managing.has(id) || this.store.pendingManagement(id))
+    if (this.management.busy.has(id) || this.store.pendingManagement(id))
       throw new AppError('MANAGEMENT_BUSY', 'Finish the current conversation change first.', 409);
-    this.managing.add(id);
+    this.management.busy.add(id);
     try {
       const { saved } = await this.conversationOwner(id);
       await this.requireProject(saved.projectId);
@@ -1177,11 +1037,15 @@ export class Service {
         );
       throw error;
     } finally {
-      this.managing.delete(id);
+      this.management.busy.delete(id);
       this.queue.wake(id);
     }
   }
-  private async input(projectId: string, prompt: string, attachments: Attachment[]) {
+  private async input(
+    projectId: string,
+    prompt: string,
+    attachments: Attachment[],
+  ): Promise<NativeInput[]> {
     let context = '';
     const images: { type: 'localImage'; path: string }[] = [];
     for (const attachment of attachments) {
@@ -1228,10 +1092,9 @@ export class Service {
       throw new AppError('INPUT_LIMIT', 'The prompt and attached context exceed 100 KB.');
     if (!prompt.trim() && !context && !images.length)
       throw new AppError('INPUT_REQUIRED', 'Enter a message or attach an image.');
-    return [
-      ...(prompt || context ? [{ type: 'text', text: prompt + context, text_elements: [] }] : []),
-      ...images,
-    ];
+    const input: NativeInput[] = [];
+    if (prompt || context) input.push({ type: 'text', text: prompt + context, text_elements: [] });
+    return [...input, ...images];
   }
   async review(id: string, operationId: string, target: ReviewTarget, settings: Settings) {
     await this.driver.requireFeature('review', 'Native code review');
@@ -1266,7 +1129,7 @@ export class Service {
     if (
       thread.archived ||
       thread.managementPending ||
-      this.managing.has(id) ||
+      this.management.busy.has(id) ||
       this.store.pendingManagement(id) ||
       (active && this.store.operation(active.id)?.kind === 'review') ||
       thread.state !== 'running' ||
@@ -1287,7 +1150,7 @@ export class Service {
     this.requireTaskAdmission();
     const receipt = this.store.begin(operationId, id, 'steer', input, prompt);
     if (receipt.existing) return receipt.existing;
-    this.boundary(thread);
+    this.commitConversation(thread);
     try {
       const response = await this.driver.call('turn/steer', {
         threadId: id,
@@ -1307,7 +1170,7 @@ export class Service {
         if (thread.turnId === expectedTurnId && terminal(thread.state))
           this.store.finishSteers(id, expectedTurnId);
       }
-      this.boundary(thread);
+      this.commitConversation(thread);
       return this.store.operation(operationId)!;
     } catch (error) {
       const receipt = this.store.operation(operationId)!;
@@ -1320,7 +1183,7 @@ export class Service {
         error instanceof AppError ? error.message : 'The follow-up result is unknown.',
       );
       if (uncertain) this.store.queue.pauseForReview(id, 'An execution result is unknown.');
-      this.boundary(thread);
+      this.commitConversation(thread);
       throw error;
     }
   }
@@ -1378,7 +1241,7 @@ export class Service {
         'Restore this conversation before sending another task.',
         409,
       );
-    if (this.managing.has(id) || this.store.pendingManagement(id))
+    if (this.management.busy.has(id) || this.store.pendingManagement(id))
       throw new AppError(
         'MANAGEMENT_BUSY',
         'The conversation metadata is still being changed. Check its status before sending.',
@@ -1403,139 +1266,26 @@ export class Service {
       const { modelProvider } = await this.modelSettings.configuration.read(project.path);
       await this.codexAccount.requireForSend(modelProvider, owner.modelProvider);
     }
-    const { existing } = this.store.begin(operationId, id, kind, input, prompt);
-    if (existing) return existing;
-    thread.pending = { id: operationId, text: prompt, state: 'dispatching', kind };
-    let dispatched = false;
-    try {
-      // A concurrent history read may have evicted this object while it was idle.
-      // Re-admit the now-leased thread before it can receive any execution events.
-      await this.remember(thread);
-      if (this.store.activeCount() > limits.active)
-        throw new AppError(
-          'CAPACITY',
-          'Finish an active conversation before starting another.',
-          429,
-        );
-      if (!this.loaded.has(id)) {
-        const resumed = await this.driver.call('thread/resume', {
-          threadId: id,
-          excludeTurns: true,
-          cwd: project.path,
-        });
-        thread.resolvedModel = typeof resumed.model === 'string' ? resumed.model : undefined;
-        thread.nativeSettings = nativeExecutionSettings(resumed);
-        this.loaded.add(id);
-        this.appliedNativeConfig.delete(thread);
-      }
-      thread.writerConflict = false;
-      const native = await this.modelSettings.configuration.read(project.path);
-      if (review || this.appliedNativeConfig.get(thread) !== native.key) {
-        const owner = await this.conversationOwner(id);
-        if (owner.native.status?.type === 'active')
-          throw new AppError('CONVERSATION_ACTIVE', 'Finish the active native task first.', 409);
-      }
-      if (this.appliedNativeConfig.get(thread) !== native.key) {
-        thread.nativeSettings = await this.modelSettings.configuration.synchronizeThread(
-          id,
-          project.path,
-          native.key,
-        );
-        if ((await this.modelSettings.configuration.read(project.path)).key !== native.key)
-          throw new AppError(
-            'SETTINGS_CONFLICT',
-            'Codex configuration changed. Review it before retrying.',
-            409,
-          );
-        thread.resolvedModel = thread.nativeSettings.model;
-        this.appliedNativeConfig.set(thread, native.key);
-      }
-      const collaborationMode = review
-        ? undefined
-        : (
-            await this.modelSettings.resolve(
-              settings,
-              project.path,
-              nativeInput.some((entry) => entry.type === 'localImage'),
-              thread.resolvedModel,
-              native,
-            )
-          ).collaborationMode;
-      thread.settings = settings;
-      thread.title =
-        thread.title === 'Untitled conversation'
-          ? prompt.trim().slice(0, 64) ||
-            attachments.find((entry) => entry.kind === 'image')?.name ||
-            'Image conversation'
-          : thread.title;
-      thread.state = 'running';
-      thread.updatedAt = Date.now();
-      this.boundary(thread);
-      dispatched = true;
-      const result = await this.driver.call(
-        review ? 'review/start' : 'turn/start',
-        review
-          ? {
-              threadId: id,
-              target: review,
-              delivery: 'inline',
-            }
-          : {
-              threadId: id,
-              clientUserMessageId: operationId,
-              cwd: project.path,
-              input: nativeInput,
-              collaborationMode,
-            },
-      );
-      if (typeof result.turn?.id !== 'string')
-        throw new AppError('PROTOCOL_ERROR', 'The CLI did not return a turn identity.', 502, true);
-      const stored = this.store.operation(operationId)!;
-      if (stored.state !== 'completed') {
-        this.store.update(operationId, 'acknowledged', result.turn.id);
-        if (thread.pending) {
-          thread.pending.state = 'acknowledged';
-          thread.pending.turnId = result.turn.id;
-        }
-      }
-      const completed = this.terminals.get(id + '/' + result.turn.id);
-      if (completed) {
-        this.store.complete(id, result.turn.id);
-        delete thread.pending;
-        thread.state = completed;
-        thread.turnId = result.turn.id;
-      } else if (!review || !thread.turnId || thread.state !== 'running')
-        thread.turnId = result.turn.id;
-      this.boundary(thread);
-      return this.store.operation(operationId)!;
-    } catch (error) {
-      const terminalReceipt = this.store.operation(operationId);
-      // A matching terminal event is stronger evidence than a late acknowledgement timeout.
-      if (terminalReceipt?.state === 'completed') return terminalReceipt;
-      const uncertain = dispatched && (!(error instanceof AppError) || error.uncertain);
-      this.store.update(
-        operationId,
-        uncertain ? 'unknown' : 'failed',
-        undefined,
-        error instanceof AppError ? error.message : 'The request failed.',
-      );
-      if (uncertain) {
-        thread.state = 'unknown';
-        this.store.queue.pauseForReview(id, 'An execution result is unknown.');
-        if (thread.pending) thread.pending.state = 'unknown';
-      } else {
-        delete thread.pending;
-        thread.state =
-          error instanceof AppError && error.code === 'THREAD_WRITER_BUSY'
-            ? previousState
-            : 'failed';
-        if (error instanceof AppError && error.code === 'THREAD_WRITER_BUSY')
-          thread.writerConflict = true;
-        else pauseQueueAfterTurn(this.store, id, thread.state);
-      }
-      this.boundary(thread);
-      throw error;
-    }
+    return dispatchTurn(
+      {
+        store: this.store,
+        driver: this.driver,
+        models: this.modelSettings,
+        loaded: this.loaded,
+        appliedNativeConfig: this.appliedNativeConfig,
+        terminals: this.terminals,
+        remember: (thread) => this.remember(thread),
+        isActive: async (threadId) =>
+          (await this.conversationOwner(threadId)).native.status?.type === 'active',
+        commit: (thread) => this.commitConversation(thread),
+      },
+      thread,
+      project,
+      operationId,
+      input,
+      nativeInput,
+      previousState,
+    );
   }
   async reconcile(id: string) {
     const thread = await this.read(id);
@@ -1546,53 +1296,9 @@ export class Service {
       return thread;
     }
     const history = await this.history(id);
-    for (const steer of this.store.steers(id)) {
-      const nativeItem = history.messages.find(
-        (entry) =>
-          entry.clientId === steer.id &&
-          (entry.kind === 'user' || (steer.questionReply && !!entry.answeredQuestions?.length)),
-      );
-      const known = history.turns.find(
-        (turn: any) => turn.id === (nativeItem?.turnId || steer.turnId),
-      );
-      if (known && terminal(known.status)) this.store.update(steer.id, 'completed', known.id);
-      // An exact native user item proves acceptance before the enclosing turn finishes.
-      else if (steer.state !== 'acknowledged' && nativeItem?.turnId)
-        this.store.update(steer.id, 'acknowledged', nativeItem.turnId);
-    }
-    const match =
-      pending &&
-      history.turns.find(
-        (turn: any) =>
-          turn.id === this.store.operation(pending.id)?.turnId ||
-          history.messages.some(
-            (message) => message.turnId === turn.id && message.clientId === pending.id,
-          ),
-      );
-    if (match && terminal(match.status)) {
-      this.store.complete(id, match.id);
-      thread.state = match.status;
-      pauseQueueAfterTurn(this.store, id, match.status);
-      thread.messages = history.messages;
-      thread.turns = history.turns;
-      thread.olderCursor = history.olderCursor;
-      thread.newerCursor = history.newerCursor;
-      thread.diff = history.messages
-        .filter((m) => m.kind === 'change' && m.turnId === match.id)
-        .map((m) => m.text)
-        .join('\n');
-      this.events.publish('diff', thread.diff, id);
-      delete thread.pending;
-      this.boundary(thread);
-    }
-    if (!pending && !this.store.steers(id).length) {
-      thread.messages = history.messages;
-      thread.turns = history.turns;
-      thread.olderCursor = history.olderCursor;
-      thread.newerCursor = history.newerCursor;
-      thread.state = history.state;
-    }
-    this.boundary(thread);
+    // History can arrive after a live completion or a different task's admission.
+    if (this.store.active(id)?.id !== pending?.id) return thread;
+    this.commitConversation(thread, history);
     return thread;
   }
   async interrupt(id: string) {
@@ -1642,16 +1348,11 @@ export class Service {
       if (receipt) return receipt;
       if (action.status !== 'pending' || Object.keys(resolution.answers ?? {}).length)
         throw new AppError('STALE_ACTION', 'This question is already being handled.', 409);
-      this.store.db.exec('BEGIN IMMEDIATE');
-      try {
+      this.store.transaction(() => {
         this.store.begin(operationId, threadId, 'async-skip', { id, resolution });
         this.asyncQuestions.skip(action.id);
         this.store.update(operationId, 'completed');
-        this.store.db.exec('COMMIT');
-      } catch (error) {
-        this.store.db.exec('ROLLBACK');
-        throw error;
-      }
+      });
       this.publishQuestions(threadId);
       return this.store.operation(operationId)!;
     }
@@ -1706,20 +1407,11 @@ export class Service {
       this.publishQuestions(threadId);
     }
   }
-  private boundary(thread: Thread) {
-    thread.expiredQuestion =
-      !thread.actions.some(
-        (a) => a.kind === 'questions' && (a.status === 'pending' || a.status === 'responding'),
-      ) && this.store.hasExpiredQuestion(thread.id);
-    settleQueuedOperations(this.store, thread);
-    thread.composerSettings = this.store.settingsProfile(thread.id);
-    // Protect lifecycle state and first-prompt titles from older thread/list replies.
+  private commitConversation(thread: Thread, history?: RecoveryHistory) {
+    const { summary, changedDiff } = persistTransition(this.store, thread, history);
     this.metadataChanged(thread.id);
-    this.store.saveThread(thread, thread.settings);
     const { id, title, state, updatedAt } = thread;
-    thread.steering = this.store.steers(id);
-    const summary = this.store.thread(id)!;
-    Object.assign(thread, summary);
+    if (changedDiff) this.events.publish('diff', thread.diff, id);
     this.publishSummary(summary);
     this.events.publish(
       'state',
@@ -1742,11 +1434,12 @@ export class Service {
       id,
     );
     this.emitActions(id);
+    this.events.publish('queue', thread.queue, id);
     if (!thread.pending && !thread.steering?.length) {
       this.queue.wake(id);
-      for (const waiting of this.store.queue.pendingThreads()) this.queue.wake(waiting);
+      for (const waiting of this.store.queue.pendingThreads())
+        if (waiting !== id) this.queue.wake(waiting);
     }
-    this.queue.notify(id);
   }
   conversationActions(id: string) {
     const native =
@@ -1766,8 +1459,8 @@ export class Service {
     this.publishSummary(summary);
     this.emitActions(id);
   }
-  private notification(event: any) {
-    if (!record(event.params)) return;
+  private notification(event: { method: string; params?: unknown }) {
+    if (!record(event.params) || typeof event.params.threadId !== 'string') return;
     const p = event.params;
     if (event.method === 'thread/status/changed' && typeof p.threadId === 'string') {
       this.observeStatus(p.threadId, p.status);
@@ -1799,7 +1492,7 @@ export class Service {
         closed.state = 'unknown';
         this.store.queue.pauseForReview(closed.id, 'An execution result is unknown.');
         this.interactions.expireThread(closed);
-        this.boundary(closed);
+        this.commitConversation(closed);
       }
       return;
     }
@@ -1972,7 +1665,7 @@ export class Service {
       return;
     }
     if (event.method === 'turn/started' || event.method === 'turn/completed') {
-      if (!record(p.turn) || typeof p.turn.id !== 'string') return;
+      if (!isNativeTurn(p.turn)) return;
       const info = nativeTurn(p.turn);
       if (event.method === 'turn/completed' && terminal(info.status))
         this.recordTurnUsage(thread, info);
@@ -2037,7 +1730,7 @@ export class Service {
         );
       }
       thread.updatedAt = Date.now();
-      this.boundary(thread);
+      this.commitConversation(thread);
     }
   }
   private recordTurnUsage(thread: Thread, turn: TurnInfo) {
@@ -2067,11 +1760,12 @@ export class Service {
   }
   private applyItem(
     thread: Thread,
-    raw: any,
+    raw: unknown,
     turnId: string,
     lifecycle?: 'inProgress' | 'completed',
   ) {
-    if (raw?.type === 'contextCompaction') {
+    if (!record(raw)) return;
+    if (raw.type === 'contextCompaction') {
       if (
         lifecycle === 'inProgress' &&
         thread.messages.some(
@@ -2124,7 +1818,7 @@ export class Service {
       const receipt = this.store.operation(message.clientId)!;
       if (receipt.threadId === thread.id && !['completed', 'failed'].includes(receipt.state)) {
         this.store.update(message.clientId, 'acknowledged', turnId);
-        this.boundary(thread);
+        this.commitConversation(thread);
       }
     }
     this.events.publish('item', message, thread.id);

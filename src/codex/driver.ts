@@ -167,7 +167,15 @@ export class Driver extends EventEmitter {
         'The installed Codex CLI does not support ' + method + '.',
         412,
       );
-    return this.rpc!.request(method, params, timeoutMs);
+    const result = await this.rpc!.request(method, params, timeoutMs);
+    if (!record(result))
+      throw new AppError(
+        'PROTOCOL_ERROR',
+        'The CLI returned an invalid response for ' + method + '.',
+        502,
+        true,
+      );
+    return result;
   }
   async terminalLoginStatus(): Promise<boolean | undefined> {
     if (this.mode !== 'codex') return;

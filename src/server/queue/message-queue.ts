@@ -1,6 +1,6 @@
-import { limits, type Operation, type QueueState } from '../shared/types.js';
+import { limits, type Operation, type QueueState } from '../../shared/types.js';
 import type { QueueStore } from './queue-store.js';
-import { AppError } from '../shared/errors.js';
+import { AppError } from '../../shared/errors.js';
 
 /** Serial dispatch is independent of browser subscriptions and native approval callbacks. */
 export class MessageQueue {

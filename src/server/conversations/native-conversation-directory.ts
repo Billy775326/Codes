@@ -1,7 +1,7 @@
 import { isAbsolute, resolve } from 'node:path';
-import type { Driver } from '../codex/driver.js';
-import { AppError, record } from '../shared/errors.js';
-import type { ConversationSort, NativeConversationPage, Summary } from '../shared/types.js';
+import type { Driver } from '../../codex/driver.js';
+import { AppError, record } from '../../shared/errors.js';
+import type { ConversationSort, NativeConversationPage, Summary } from '../../shared/types.js';
 
 export interface ConversationFilters {
   cwd?: string;
@@ -29,7 +29,7 @@ export function nativeConversation(value: unknown) {
   };
 }
 
-type NativeConversation = NonNullable<ReturnType<typeof nativeConversation>>;
+export type NativeConversation = NonNullable<ReturnType<typeof nativeConversation>>;
 
 export function validCwd(path: unknown): path is string {
   return (

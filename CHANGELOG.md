@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Prevent repeated sidebar and queue updates when checking the result of a task after a lost acknowledgement. Ignore late history results once another task has taken over.
 - Open relative Markdown links in Codex replies in the file preview without leaving the conversation.
 
 ## [0.2.2] - 2026-11-27

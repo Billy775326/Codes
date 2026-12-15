@@ -1,6 +1,6 @@
 import { deferred } from '../src/shared/deferred';
 import { expect, it } from 'vitest';
-import { ConversationReads } from '../src/server/conversation-reads';
+import { ConversationReads } from '../src/server/conversations/conversation-reads';
 
 it('prioritizes a current snapshot over history prefetch and cancels unused queued work', async () => {
   const pool = new ConversationReads();
