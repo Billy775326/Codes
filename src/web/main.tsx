@@ -1,3 +1,4 @@
+import { useLinkedPreview } from './files/useLinkedPreview';
 import { useConversationState } from './conversations/useConversationState';
 import { useConversationFeed } from './conversations/useConversationFeed';
 import { useCodexConfiguration } from './useCodexConfiguration';
@@ -149,7 +150,6 @@ function App() {
   >();
   const [usageRevision, setUsageRevision] = useState(0);
   const [previewedImage, setPreviewedImage] = useState<string>();
-  const [linkedFile, setLinkedFile] = useState<ProjectFileReference>();
   const [fileScopeWarning, setFileScopeWarning] = useState(0);
   const showFileScopeWarning = useCallback(() => setFileScopeWarning((value) => value + 1), []);
   useEffect(() => {
@@ -918,28 +918,42 @@ function App() {
     pendingPreview,
     pendingFollowUps,
   } = transcriptQuestions(thread, visibleMessages, timelineLatest);
+  const { linkedFile, openReadOnlyFile, clearLinkedFile, closeLinkedFile } = useLinkedPreview(
+    panel,
+    setPanel,
+  );
   const openProjectFile = useCallback(
     (path: string) => {
       if (!contextReady || directoryBlocked) return;
       const prefix = project?.path?.replace(/\/?$/, '/');
       const relative = prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path;
       if (!showHiddenFiles && hasHiddenPathSegment(relative)) {
-        setLinkedFile({ projectId: contextProjectId, path: relative });
+        openReadOnlyFile({ projectId: contextProjectId, path: relative });
         return;
       }
+      clearLinkedFile();
       setDirectory(relative.split('/').slice(0, -1).join('/'));
       setFilePath(relative);
       setPanel('files');
     },
-    [contextReady, directoryBlocked, project?.path, showHiddenFiles, contextProjectId],
+    [
+      contextReady,
+      directoryBlocked,
+      project?.path,
+      showHiddenFiles,
+      contextProjectId,
+      openReadOnlyFile,
+      setPanel,
+      clearLinkedFile,
+    ],
   );
   const openLinkedFile = useCallback(
     (file: ProjectFileReference) => {
       if (file.projectId === contextProjectId && contextReady && !directoryBlocked)
         openProjectFile(file.path);
-      else setLinkedFile(file);
+      else openReadOnlyFile(file);
     },
-    [contextProjectId, contextReady, directoryBlocked, openProjectFile],
+    [contextProjectId, contextReady, directoryBlocked, openProjectFile, openReadOnlyFile],
   );
   const canSteer =
     !!thread?.turnId &&
@@ -1131,12 +1145,7 @@ function App() {
     return () => document.removeEventListener('keydown', shortcut);
   }, [auth, busy, newThread]);
   const modalOpen =
-    choosingDirectory ||
-    !!dialog ||
-    !!previewedImage ||
-    !!linkedFile ||
-    !!forking ||
-    conversationModalOpen;
+    choosingDirectory || !!dialog || !!previewedImage || !!forking || conversationModalOpen;
   const contextOverlay = contextDrawer && !(narrow && sidebar);
   const conversationLoadError =
     conversationError ||
@@ -2100,16 +2109,6 @@ function App() {
           close={() => setPreviewedImage(undefined)}
         />
       )}
-      {linkedFile && (
-        <LinkedFilePreview
-          fileCache={fileCache}
-          key={linkedFile.projectId + ':' + linkedFile.path}
-          file={linkedFile}
-          showHidden={showHiddenFiles || hasHiddenPathSegment(linkedFile.path)}
-          onScopeWarning={showFileScopeWarning}
-          close={() => setLinkedFile(undefined)}
-        />
-      )}
       {(dialog === 'preferences' || dialog === 'usage-from-status') && (
         <PreferencesDialog
           initialSection={dialog === 'preferences' ? 'preferences' : 'runtime'}
@@ -2332,6 +2331,15 @@ function App() {
                 )}
               </div>
             </div>
+          ) : linkedFile ? (
+            <LinkedFilePreview
+              fileCache={fileCache}
+              key={linkedFile.projectId + ':' + linkedFile.path}
+              file={linkedFile}
+              showHidden={showHiddenFiles || hasHiddenPathSegment(linkedFile.path)}
+              onScopeWarning={showFileScopeWarning}
+              close={closeLinkedFile}
+            />
           ) : (
             <FilesPanel
               fileCache={fileCache}

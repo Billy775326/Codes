@@ -407,6 +407,12 @@ export class Service {
   browseFile(projectId: string | undefined, path: string, showHidden: boolean) {
     return this.projectFiles.browseFile(projectId, path, showHidden);
   }
+  browseSample(...args: Parameters<ProjectFiles['browseSample']>) {
+    return this.projectFiles.browseSample(...args);
+  }
+  downloadFile(...args: Parameters<ProjectFiles['downloadFile']>) {
+    return this.projectFiles.downloadFile(...args);
+  }
   browseDocument(
     projectId: string | undefined,
     path: string,

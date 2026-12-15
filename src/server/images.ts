@@ -51,6 +51,22 @@ export function validatedImageType(bytes: Buffer) {
   return formats[inspectImage(bytes)];
 }
 
+function matchesPreviewType(bytes: Buffer, contentType: string) {
+  if (contentType !== 'image/gif' && contentType !== 'image/bmp')
+    return validatedImageType(bytes) === contentType;
+  try {
+    const { width, height, type } = imageSize(bytes);
+    return (
+      'image/' + type === contentType &&
+      width > 0 &&
+      height > 0 &&
+      width * height <= imageLimits.pixels
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function openImagePreview(
   absolute: string,
   contentType: string,
@@ -72,7 +88,7 @@ export async function openImagePreview(
       if (!bytesRead) break;
       length += bytesRead;
     }
-    if (validatedImageType(header.subarray(0, length)) !== contentType)
+    if (!matchesPreviewType(header.subarray(0, length), contentType))
       throw new AppError('IMAGE_FORMAT', 'The image content does not match its filename.', 415);
     return {
       stream: file.createReadStream({ start: 0, end: info.size - 1 }),

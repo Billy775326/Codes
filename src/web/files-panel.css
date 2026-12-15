@@ -238,14 +238,6 @@
 .file-lines {
   padding-block: 4px;
 }
-.app .linked-file-dialog {
-  display: flex;
-  flex-direction: column;
-  width: min(860px, 100%);
-}
-.linked-file-dialog h2 {
-  overflow-wrap: anywhere;
-}
 .file-lines > :is(button, div) {
   display: grid;
   grid-template-columns: 6ch minmax(0, 1fr);
@@ -295,9 +287,17 @@
   padding: 6px 12px;
   font-size: 12px;
 }
-.linked-file-dialog .file-pdf-preview iframe {
-  height: min(60dvh, 540px);
-  flex: auto;
+.file-sample :is(ul, pre, p) {
+  margin: 0;
+  padding: 6px 12px;
+  font: var(--code-font-size, 13px)/1.6 var(--font-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  list-style: none;
+}
+.file-sample li {
+  padding-block: 4px;
+  border-bottom: 1px solid var(--line);
 }
 .file-state {
   display: flex;

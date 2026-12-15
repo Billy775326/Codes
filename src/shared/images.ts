@@ -20,3 +20,10 @@ export const projectImageUrl = (projectId: string, path: string, showHidden = fa
   `/api/projects/${encodeURIComponent(projectId)}/image-preview?path=${encodeURIComponent(path)}${showHidden ? '&showHidden=true' : ''}`;
 export const workspaceImageUrl = (path: string) =>
   `/api/image-preview?path=${encodeURIComponent(path)}`;
+
+/** Browsable raster formats are independent of the native composer attachment formats. */
+export function previewImageType(path: string) {
+  if (/\.gif$/i.test(path)) return 'image/gif';
+  if (/\.bmp$/i.test(path)) return 'image/bmp';
+  return projectImageType(path);
+}

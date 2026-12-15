@@ -1,10 +1,15 @@
 import { remarkProjectFileLinks } from './files/remarkProjectFileLinks';
 import { useInterfaceLanguage } from './interface-language';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import Markdown, { type Components, type Options } from 'react-markdown';
+import Markdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { MarkdownLink } from './MarkdownLink';
-import { resolveMessageFile, workspaceImagePath, type ProjectFileReference } from './files/links';
+import {
+  localFileHref,
+  resolveMessageFile,
+  workspaceImagePath,
+  type ProjectFileReference,
+} from './files/links';
 import { remarkVisualizationLinks } from './files/remarkVisualizationLinks';
 import { workspaceImageUrl } from '../shared/images';
 import type { FileBrowserResult, FileLocation } from '../shared/project-files';
@@ -261,7 +266,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
         return <PreviewImage key={preview} src={preview} alt={alt || path} />;
       },
       a: ({ node: _node, href, children, ...props }) => {
-        const image = workspaceImagePath(href, projectPath);
+        const image = !assistant && workspaceImagePath(href, projectPath);
         if (image) {
           return (
             <button type="button" className="project-file-link" onClick={() => onOpenImage(image)}>
@@ -277,6 +282,9 @@ export const MessageMarkdown = memo(function MessageMarkdown({
             </button>
           );
         }
+        // Never let an empty or unresolved file target navigate this tab back into the SPA.
+        if (!href || (assistant && !/^(?:[a-z][a-z\d+.-]*:|\/\/|#|\?)/i.test(href)))
+          return <span>{children}</span>;
         return (
           <MarkdownLink href={href} {...props}>
             {children}
@@ -299,7 +307,19 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   }
   return (
     <>
-      <Markdown remarkPlugins={remarkPlugins} components={components}>
+      <Markdown
+        remarkPlugins={remarkPlugins}
+        components={components}
+        urlTransform={(url, key) => {
+          // Normalize before react-markdown drops non-web schemes. Keep its URL policy for other links.
+          if (assistant && (key === 'href' || key === 'src')) {
+            const href = localFileHref(url);
+            if (key === 'href' && resolve(href)) return href;
+            if (key === 'src' && workspaceImagePath(href, projectPath)) return href;
+          }
+          return defaultUrlTransform(url);
+        }}
+      >
         {text}
       </Markdown>
       {assistant && !streaming && /^(?:\s*<!doctype\s+html\b|\s*<html[\s>])/i.test(text) && (

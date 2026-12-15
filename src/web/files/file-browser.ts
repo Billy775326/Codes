@@ -21,7 +21,7 @@ export function projectFileUrl(
 }
 
 export function fileBrowserUrl(
-  kind: 'directory' | 'location' | 'file' | 'image' | 'document' | 'pdf',
+  kind: 'directory' | 'location' | 'file' | 'image' | 'document' | 'pdf' | 'sample' | 'download',
   path: string,
   showHidden: boolean,
   projectId?: string,

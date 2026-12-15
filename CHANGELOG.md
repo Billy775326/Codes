@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- Preview ZIP directory entries, GIF and BMP images, large text excerpts, and binary file headers. Download originals from the Files sidebar.
+
 ### Fixed
 
+- Open Codex sandbox links, local file URLs and relative file links in the Files sidebar without reloading the conversation or clearing its draft.
 - Prevent repeated sidebar and queue updates when checking the result of a task after a lost acknowledgement. Ignore late history results once another task has taken over.
 - Open relative Markdown links in Codex replies in the file preview without leaving the conversation.
 

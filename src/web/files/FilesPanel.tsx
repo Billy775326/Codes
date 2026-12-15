@@ -5,6 +5,7 @@ import {
   previewKind,
   type DocumentPreview,
   type DocumentPreviewRead,
+  type FileSample,
 } from '../../shared/document-previews';
 import {
   hasHiddenPathSegment,
@@ -19,7 +20,6 @@ import { ApiError, message, request } from '../api';
 import { fileBrowserUrl, projectFileUrl } from './file-browser';
 import { ProjectFileControls } from './ProjectFileControls';
 import { BrowserImagePreview, HtmlPreview } from '../ContentPreview';
-import { InteractionDialog } from '../InteractionDialog';
 import { Icon, IconButton } from '../primitives';
 import type { ProjectFileReference } from './links';
 import type { FilesReadCache } from './files-read-cache';
@@ -201,6 +201,51 @@ function TextPreview({ file, attachment }: { file: FileContent; attachment?: Att
   );
 }
 
+function SamplePreview({ path, showHidden, projectId, onScopeWarning }: FileContentsProps) {
+  const { t } = useInterfaceLanguage();
+  const { result, reload } = useFileRead<FileSample>(
+    undefined,
+    fileBrowserUrl('sample', path, showHidden, projectId),
+    onScopeWarning,
+  );
+  if (!result)
+    return (
+      <p role="status" className="file-state">
+        {t('Loading file…')}
+      </p>
+    );
+  if ('error' in result) return <ReadError error={result.error} retry={reload} />;
+  const sample = result.value;
+  return (
+    <div className="file-preview-scroll file-sample">
+      <div className="file-state">
+        {sample.kind === 'archive'
+          ? t('Archive contents')
+          : sample.kind === 'binary'
+            ? t('Binary preview')
+            : t('Text preview')}
+        <span>{t('{size} bytes', { size: sample.size.toLocaleString() })}</span>
+      </div>
+      {sample.kind === 'archive' ? (
+        <>
+          <ul aria-label={t('Archive contents')}>
+            {sample.entries.map((entry, index) => (
+              <li key={index}>{entry}</li>
+            ))}
+          </ul>
+          {!sample.total && <p>{t('Empty archive')}</p>}
+          {sample.total > sample.entries.length && <p>{t('Preview truncated.')}</p>}
+        </>
+      ) : (
+        <>
+          <pre>{sample.sample}</pre>
+          {sample.truncated && <p>{t('Preview truncated.')}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
 function FileTextContents({
   apiBase,
   projectId,
@@ -225,12 +270,8 @@ function FileTextContents({
       </p>
     );
   if ('error' in result) {
-    if (result.code === 'BINARY_FILE')
-      return (
-        <p className="file-state" role="alert">
-          {t('Preview is unavailable for this file type.')}
-        </p>
-      );
+    if (result.code === 'BINARY_FILE' || result.code === 'FILE_LIMIT')
+      return <SamplePreview {...{ path, projectId, showHidden, onScopeWarning }} />;
     return <ReadError error={result.error} retry={reload} />;
   }
   return (
@@ -314,10 +355,11 @@ function DocumentContents({
 
 function FileContents(props: FileContentsProps) {
   const kind = previewKind(props.path);
+  if (kind === 'archive') return <SamplePreview {...props} />;
   if (kind === 'image')
     return (
       <div className="file-preview-scroll file-image">
-        <BrowserImagePreview {...props} />
+        <BrowserImagePreview {...props} label={props.path.split('/').at(-1)} />
       </div>
     );
   if (kind === 'word' || kind === 'pdf') return <DocumentContents {...props} />;
@@ -337,29 +379,34 @@ export function LinkedFilePreview({
   onScopeWarning: () => void;
   close: () => void;
 }) {
-  const { t } = useInterfaceLanguage();
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (
+        event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.target instanceof HTMLTextAreaElement ||
+        event.target instanceof HTMLInputElement ||
+        document.querySelector('[role="dialog"][aria-modal="true"]')
+      )
+        return;
+      event.preventDefault();
+      close();
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [close]);
   return (
-    <InteractionDialog
-      title={file.path}
+    <FilePreview
+      cacheScope={file.projectId ? { cache: fileCache, projectId: file.projectId } : undefined}
+      apiBase={file.projectId ? '/projects/' + file.projectId : undefined}
+      projectId={file.projectId}
+      onScopeWarning={onScopeWarning}
+      path={file.path}
+      showHidden={showHidden}
+      narrow={false}
       close={close}
-      closeOnBackdrop
-      className="linked-file-dialog"
-    >
-      <section className="file-preview" aria-label={t('File preview')}>
-        <FileContents
-          cacheScope={
-            file.projectId && !file.path.startsWith('/')
-              ? { cache: fileCache, projectId: file.projectId }
-              : undefined
-          }
-          apiBase={file.projectId ? '/projects/' + file.projectId : undefined}
-          projectId={file.projectId}
-          onScopeWarning={onScopeWarning}
-          path={file.path}
-          showHidden={showHidden}
-        />
-      </section>
-    </InteractionDialog>
+    />
   );
 }
 
@@ -373,8 +420,9 @@ function FilePreview({
   onScopeWarning,
   close,
   onReference,
-  ...attachment
-}: AttachmentControls & {
+  attachment,
+}: {
+  attachment?: AttachmentControls;
   apiBase?: string;
   projectId?: string;
   path: string;
@@ -410,6 +458,15 @@ function FilePreview({
           {path.split('/').at(-1)}
         </span>
         <span className="file-read-only">{t('READ ONLY')}</span>
+        <a
+          className="icon-button"
+          aria-label={t('Download')}
+          title={t('Download')}
+          download={path.split('/').at(-1)}
+          href={'/api' + fileBrowserUrl('download', path, showHidden, projectId)}
+        >
+          <Icon name="download" size={15} />
+        </a>
         {!narrow && (
           <button
             className="icon-button"
@@ -430,7 +487,7 @@ function FilePreview({
         showHidden={showHidden}
         attachment={attachment}
       />
-      {onReference && (
+      {onReference && attachment && (
         <div className="file-reference-actions">
           <button type="button" onClick={onReference} disabled={attachment.attachmentBlocked}>
             <Icon name="link" size={14} />
@@ -914,7 +971,7 @@ export const FilesPanel = memo(function FilesPanel({
           onReference={
             firstPage && !preview.startsWith('/') ? () => void reference(preview) : undefined
           }
-          {...attachment}
+          attachment={attachment}
         />
       )}
     </div>

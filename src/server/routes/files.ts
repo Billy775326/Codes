@@ -39,8 +39,30 @@ export async function workspaceFileRoutes(
     const path = url.searchParams.get('path') ?? '';
     const showHidden = url.searchParams.get('showHidden') === 'true';
     const kind = z
-      .enum(['directory', 'location', 'file', 'image', 'document', 'pdf'])
+      .enum(['directory', 'location', 'file', 'image', 'document', 'pdf', 'sample', 'download'])
       .parse(url.searchParams.get('kind'));
+    if (kind === 'sample')
+      return untilClosed(response, async (signal) => {
+        const result = await service.browseSample(projectId, path, showHidden, signal);
+        if (!signal.aborted) return json(response, result);
+      });
+    if (kind === 'download')
+      return service.downloadFile(projectId, path, showHidden, async (stream, size) => {
+        response.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'content-length': size,
+          'content-disposition': fileDisposition('attachment', path.split('/').at(-1)!),
+          'cache-control': 'private,no-store',
+          'x-content-type-options': 'nosniff',
+          'cross-origin-resource-policy': 'same-origin',
+          'content-security-policy': "default-src 'none'; sandbox",
+        });
+        if (!size) {
+          response.end();
+          return;
+        }
+        await pipeline(stream, response);
+      });
     if (kind === 'image')
       return await serveImagePreview(
         response,

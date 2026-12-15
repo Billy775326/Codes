@@ -236,6 +236,33 @@ it('allows authenticated browsing of protected and external server paths with a 
   const protectedUrl = browse('file', 'codex-home/protected.txt', parent.id);
   const headers = { cookie };
   expect((await fetch(protectedUrl)).status).toBe(401);
+  const download = browse('download', protectedPath, otherProject.id);
+  expect((await fetch(download)).status).toBe(401);
+  expect((await fetch(browse('sample', protectedPath, otherProject.id))).status).toBe(401);
+  const attachment = await fetch(download, { headers });
+  expect(attachment.headers.get('content-disposition')).toContain('attachment;');
+  expect(attachment.headers.get('content-type')).toBe('application/octet-stream');
+  expect(await attachment.text()).toBe('Protected preview fixture');
+  expect((await fetch(browse('download', home, otherProject.id), { headers })).status).toBe(415);
+  expect(
+    await (await fetch(browse('sample', protectedPath, otherProject.id), { headers })).json(),
+  ).toMatchObject({
+    outsideScope: true,
+    value: { kind: 'text', sample: 'Protected preview fixture' },
+  });
+  const gifPath = join(home, 'animation.gif');
+  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+  await writeFile(gifPath, gif);
+  const image = await fetch(browse('image', gifPath, otherProject.id), { headers });
+  expect(image.headers.get('content-type')).toBe('image/gif');
+  expect(Buffer.from(await image.arrayBuffer())).toEqual(gif);
+  await writeFile(gifPath, 'invalid image');
+  expect((await fetch(browse('image', gifPath, otherProject.id), { headers })).status).toBe(415);
+  await writeFile(gifPath, Buffer.from([80, 75, 0, 255]));
+  expect(
+    await (await fetch(browse('sample', gifPath, otherProject.id), { headers })).json(),
+  ).toMatchObject({ value: { kind: 'binary', sample: '50 4b 00 ff' } });
+  await rm(gifPath);
   const oldFile =
     origin + '/api/projects/' + parent.id + '/file?path=codex-home/protected.txt&showHidden=true';
   expect((await fetch(oldFile, { headers })).status).toBe(403);

@@ -38,3 +38,39 @@ it('keeps external addresses, malformed paths and traversal out of project link 
   );
   expect(workspaceImagePath('%2e%2e/image.png', project.path)).toBeUndefined();
 });
+
+it.each(['sandbox:/', 'sandbox:///', 'file:///', 'file://localhost/'])(
+  'maps %s to an absolute host file',
+  (prefix) => {
+    expect(
+      resolveMessageFile(prefix + 'mnt/data/draft%20one.html', project.path, (href) =>
+        resolveProjectFile(href, [project], true),
+      ),
+    ).toEqual({ path: '/mnt/data/draft one.html' });
+  },
+);
+it.each([
+  'Dockerfile',
+  'a.ts',
+  'data.csv',
+  'script.py',
+  'report.xlsx',
+  'config.yaml',
+  'log.zip',
+  'file.custom',
+  'plot.png',
+])('accepts relative file %s without a format whitelist', (path) => {
+  expect(resolveMessageFile(path, project.path, resolve)).toEqual({ projectId: project.id, path });
+});
+it.each([
+  'file://remote/path.md',
+  'sandbox://remote/path.md',
+  'javascript:alert(1)',
+  'sandbox:/a/../b',
+  'data:text/html,stuff',
+  'sandbox:/%2fremote/x',
+])('does not accept %s as a local target', (href) => {
+  expect(
+    resolveMessageFile(href, project.path, (url) => resolveProjectFile(url, [project], true)),
+  ).toBeUndefined();
+});

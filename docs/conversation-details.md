@@ -14,19 +14,24 @@ A file reference attaches its relative path and version. Add a message when send
 
 In a narrow panel, select a file to open its preview and choose **Back to files** to return to the list. The preview scrolls within the panel.
 
-| Format               | Preview                                                                     |
-| -------------------- | --------------------------------------------------------------------------- |
-| UTF-8 source or text | Line-numbered, selectable source up to 256 KiB                              |
-| PNG, JPEG, WebP      | Inline raster image up to 8 MiB and 24 megapixels                           |
-| DOC, DOCX            | Read-only Word body text up to 80,000 characters, from an input up to 8 MiB |
-| PDF                  | Browser PDF viewer, up to 32 MiB, with **Open PDF** for a separate tab      |
-| HTML and HTM         | Sandboxed visual preview and the original source                            |
+| Format                           | Preview                                                                     |
+| -------------------------------- | --------------------------------------------------------------------------- |
+| UTF-8 source or text             | Line-numbered, selectable source up to 256 KiB                              |
+| PNG, JPEG, WebP, GIF, BMP        | Inline raster image up to 8 MiB and 24 megapixels                           |
+| DOC, DOCX                        | Read-only Word body text up to 80,000 characters, from an input up to 8 MiB |
+| PDF                              | Browser PDF viewer, up to 32 MiB, with **Open PDF** for a separate tab      |
+| HTML and HTM                     | Sandboxed visual preview and the original source                            |
+| ZIP and ZIP-based formats        | Up to 200 names from the archive directory. Entries stay compressed.        |
+| Large text and BOM-marked UTF-16 | First 16 KiB of text                                                        |
+| Other binary formats             | File size and a hexadecimal sample of up to 256 bytes                       |
 
 Word parsing starts on demand, runs one at a time, and has a five-second parser timeout. Use the original file for layout, tables, or content outside the text preview. Files that exceed the preview limits can still be downloaded or referenced where file management is available.
 
 Recent folders and small text previews can appear while Codes checks for changes. The shared 2 MiB cache budget applies to those reads. Images and PDFs load on demand, and decoded image memory depends on pixel dimensions.
 
-Codex replies can link to local files with Markdown links or simple HTML anchors. Codes resolves relative paths to Markdown (`.md`, `.markdown`), HTML, Word, and PDF files from the conversation's working directory. For example, `[Guide](docs/guide.md)` opens the file in **Files**. An absolute path outside the current project opens a read-only dialog and leaves the draft in place. External web links open in a new tab.
+Local file links in Codex replies open in **Files** without leaving the conversation or losing your draft. Codes accepts Markdown links and simple HTML anchors. Relative paths resolve from the conversation's working directory, including source files and extensionless names such as `Dockerfile`. Absolute paths, `sandbox:/mnt/data/…` and local `file:///` links refer to the Codes host. **Download** saves the original file to your device. External web links open in a new tab.
+
+Links outside the current project and hidden files omitted from the list open in a read-only sidebar preview. Closing the preview returns to the previous view. Hidden files stay hidden in the list.
 
 For an explicit host path, use **Open server path**. Paths outside the usual project scope show a warning and are read-only. Opening files requires a signed-in browser and filesystem access under the service account. The embedded raster media endpoint restricts access to its preview scope.
 

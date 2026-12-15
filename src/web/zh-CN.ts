@@ -646,6 +646,10 @@ export const simplifiedChinese: Readonly<Record<string, string>> = {
     '命令或脚本写入的文件可能没有记录补丁。',
   'File lines': '文件行',
   'File location': '文件位置',
+  'Archive contents': '压缩包目录',
+  'Empty archive': '空压缩包',
+  'Binary preview': '二进制预览',
+  '{size} bytes': '{size} 字节',
   'File preview': '文件预览',
   Files: '文件',
   'Follow-up acceptance is still unconfirmed. It will not be resent.':

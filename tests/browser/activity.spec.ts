@@ -1,7 +1,7 @@
 import { reconnectUpdates, openContextTab } from './sidebar-helpers';
 import { test, expect, type Page } from '@playwright/test';
 import type { Snapshot, Message } from '../../src/shared/types';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { imagePng } from '../fixtures/image';
 import { sampleDocx } from '../fixtures/document';
@@ -177,6 +177,70 @@ test('external chat links open a separate tab and internal links stay in the wor
   await expect(page).toHaveURL(new URL('#details', ownPage).href);
 });
 
+test('Codex sandbox artifacts and local file links open the Files sidebar without navigating', async ({
+  page,
+}, testInfo) => {
+  const { base } = await fixture(page, 0);
+  const root = base.context!.project.path;
+  const external = testInfo.outputPath('artifacts');
+  await mkdir(external, { recursive: true });
+  const html = join(external, 'drafts.html');
+  const zip = join(external, 'drafts.zip');
+  await writeFile(html, '<h1>Draft collection</h1>');
+  await writeFile(zip, sampleDocx);
+  await writeFile(join(root, 'sample.unknown'), Buffer.from([0, 1, 255]));
+  await writeFile(join(root, 'tables.csv'), 'year,month');
+  await writeFile(join(root, 'long.log'), 'First line\n' + 'x'.repeat(280 * 1024));
+  base.thread.messages.find((m) => m.phase === 'final_answer')!.text = [
+    '[在线阅读六篇初稿合集](sandbox:' + html + ')',
+    '[下载 Markdown 源稿](sandbox:' + zip + ')',
+    '<a href="file://' + root + '/tables.csv">CSV data</a>',
+    '[Code](example.ts:2:1)',
+    '[Binary](sample.unknown)',
+    '[Log](long.log)',
+    '[Unsafe](javascript:alert(1))',
+    '[Bad](sandbox://bad/path)',
+  ].join('\n\n');
+  await reconnectUpdates(page);
+  const url = page.url();
+  const draft = page.getByLabel('Message Codex');
+  await draft.fill('Keep this draft');
+  let navigated = false;
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) navigated = true;
+  });
+  const click = async (name: string) => page.getByRole('button', { name, exact: true }).click();
+  const panel = page.locator('#sidebar-context');
+  const preview = panel.getByRole('region', { name: 'File preview' });
+  await click('在线阅读六篇初稿合集');
+  await expect(
+    panel.frameLocator('iframe').getByRole('heading', { name: 'Draft collection' }),
+  ).toBeVisible();
+  await click('下载 Markdown 源稿');
+  await expect(preview.getByRole('list', { name: 'Archive contents' })).toContainText(
+    'word/document.xml',
+  );
+  const download = page.waitForEvent('download');
+  await preview.getByRole('link', { name: 'Download', exact: true }).click();
+  const saved = await download;
+  expect(saved.suggestedFilename()).toBe('drafts.zip');
+  expect(await readFile(await saved.path())).toEqual(sampleDocx);
+  await click('CSV data');
+  await expect(preview).toContainText('year,month');
+  await click('Code');
+  await expect(preview).toContainText('export function hello');
+  await click('Binary');
+  await expect(preview).toContainText('00 01 ff');
+  await click('Log');
+  await expect(preview).toContainText('First line');
+  await expect(preview).toContainText('Preview truncated.');
+  for (const name of ['Unsafe', 'Bad'])
+    await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0);
+  await expect(page).toHaveURL(url);
+  await expect(draft).toHaveValue('Keep this draft');
+  expect(navigated).toBe(false);
+});
+
 test('relative Markdown links in replies open project previews and preserve the draft', async ({
   page,
 }) => {
@@ -206,10 +270,8 @@ test('relative Markdown links in replies open project previews and preserve the 
     'target',
     '_blank',
   );
-  await expect(page.getByRole('link', { name: 'Outside project' })).toHaveAttribute(
-    'href',
-    '../README.md',
-  );
+  await expect(page.getByRole('link', { name: 'Outside project' })).toHaveCount(0);
+  await expect(page.getByText('Outside project', { exact: true })).toBeVisible();
 });
 
 test('reply links and Changes preview project files without navigating or showing hidden entries', async ({
@@ -252,13 +314,15 @@ test('reply links and Changes preview project files without navigating or showin
   await expect(page.getByRole('button', { name: 'Other raw HTML', exact: true })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Open worktree report', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: path, exact: true });
-  await expect(dialog).toContainText('Project review notes.');
+  const hiddenPreview = page
+    .locator('.context-panel .file-preview')
+    .filter({ hasText: 'report.md' });
+  await expect(hiddenPreview).toContainText('Project review notes.');
   await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
+  await expect(hiddenPreview).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Open server report', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: externalFile })).toContainText(
+  await expect(page.locator('.context-panel .file-preview')).toContainText(
     'Server preview fixture.',
   );
   await expect(page.locator('.file-scope-toast')).toHaveText(
@@ -269,7 +333,7 @@ test('reply links and Changes preview project files without navigating or showin
   await openContextTab(page, 'Changes');
   const change = page.getByRole('region', { name: `Changes in ${absolute}`, exact: true });
   await change.getByRole('button', { name: 'Open file', exact: true }).click();
-  await expect(dialog).toContainText('Project review notes.');
+  await expect(hiddenPreview).toContainText('Project review notes.');
   await page.keyboard.press('Escape');
   await expect(change).toBeVisible();
   await page.locator('.context-panel').getByRole('button', { name: 'Files', exact: true }).click();
@@ -303,7 +367,7 @@ test('Codex replies open documents and source in another registered project', as
   await input.fill('Keep this unsent message');
   const architecture = page.getByRole('button', { name: 'Codes 架构', exact: true });
   await architecture.click();
-  const dialog = page.getByRole('dialog', { name: 'reference-docs/architecture.md' });
+  const dialog = page.locator('.context-panel');
   await expect(dialog.getByRole('region', { name: 'File preview' })).toContainText(
     'Reference document.',
   );
@@ -313,11 +377,9 @@ test('Codex replies open documents and source in another registered project', as
   await expect(architecture).toBeFocused();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Codes 存储', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'reference-docs/.src/store.ts' })).toContainText(
-    'export const source',
-  );
+  await expect(page.locator('.context-panel .file-preview')).toContainText('export const source');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-  await page.getByRole('button', { name: 'Close dialog' }).click();
+  await page.getByRole('button', { name: 'Close file preview' }).click();
   await expect(page).toHaveURL(url);
   await expect(input).toHaveValue('Keep this unsent message');
   await expect(page.getByRole('link', { name: 'Covro 架构', exact: true })).toHaveAttribute(
@@ -371,7 +433,7 @@ test('answers and project files preview raster images and isolated static HTML',
   await expectImage('Generated plot');
   await expectImage('Shared screenshot');
   const closePreview = async () => {
-    const dialog = page.getByRole('dialog', { name: 'Image preview', exact: true });
+    const dialog = page.locator('.context-panel .file-preview');
     await expect(dialog).toBeVisible();
     await expectImage('shared-screenshot.png');
     await page.keyboard.press('Escape');
@@ -471,7 +533,7 @@ test('HTML reply links and visualization references open the preview in one clic
 
   const link = page.getByRole('button', { name: 'Preview mockup # draft.html', exact: true });
   await link.press('Enter');
-  const dialog = page.getByRole('dialog', { name: mockup, exact: true });
+  const dialog = panel.locator('.file-preview').filter({ hasText: 'mockup # draft.html' });
   await expect(
     dialog.frameLocator('iframe').getByRole('heading', { name: 'File browser design' }),
   ).toBeVisible();
@@ -485,7 +547,7 @@ test('HTML reply links and visualization references open the preview in one clic
   await expect(input).toHaveValue('Keep the draft');
 });
 
-test('Word links open read-only previews in the active project or a separate dialog', async ({
+test('Word links open read-only sidebar previews inside and outside the active project', async ({
   page,
 }, testInfo) => {
   const { base } = await fixture(page, 0);
@@ -505,7 +567,7 @@ test('Word links open read-only previews in the active project or a separate dia
   ).toContainText('Quarterly plan preview');
   await page.getByRole('button', { name: 'Close file preview', exact: true }).click();
   await page.getByRole('button', { name: 'Open Word plan', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: document, exact: true });
+  const dialog = page.locator('.context-panel .file-preview');
   await expect(dialog.getByRole('article', { name: 'Word document preview' })).toContainText(
     'Quarterly plan preview',
   );

@@ -1,3 +1,5 @@
+import { withPreviewFile } from './file-preview-source.js';
+import { sampleFile } from './file-sample.js';
 import { createHash } from 'node:crypto';
 import { constants, existsSync, realpathSync } from 'node:fs';
 import { mkdir, open, opendir, realpath, readFile, stat } from 'node:fs/promises';
@@ -12,7 +14,7 @@ import {
   type Project,
   type UploadedFileAttachment,
 } from '../shared/types.js';
-import { projectImageType } from '../shared/images.js';
+import { previewImageType } from '../shared/images.js';
 import {
   hasHiddenPathSegment,
   projectUploadStagingPrefix,
@@ -137,7 +139,7 @@ export class ProjectFiles {
     };
   }
   async projectImage(projectId: string, path: string, showHidden = false) {
-    const contentType = projectImageType(path);
+    const contentType = previewImageType(path);
     if (!contentType)
       throw new AppError('IMAGE_FORMAT', 'Choose a PNG, JPEG, or WebP project image.', 415);
     const absolute = await this.safePath(projectId, path, showHidden);
@@ -155,7 +157,7 @@ export class ProjectFiles {
       path.length > 4096
     )
       throw new AppError('PATH_DENIED', 'Choose an absolute image path on the server.', 403);
-    const contentType = projectImageType(path);
+    const contentType = previewImageType(path);
     if (!contentType) throw new AppError('IMAGE_FORMAT', 'Choose a PNG, JPEG, or WebP image.', 415);
     const [runtime, ...privateRoots] = this.privateFileRoots;
     const checkPath = (absolute: string) => {
@@ -261,6 +263,32 @@ export class ProjectFiles {
       await file.close();
     }
   }
+  async browseSample(
+    projectId: string | undefined,
+    path: string,
+    showHidden: boolean,
+    signal: AbortSignal,
+  ) {
+    const target = await this.browsePath(projectId, path, showHidden);
+    const value = await withPreviewFile(target.absolute, (file, size) =>
+      sampleFile(file, size, signal),
+    ).catch(browseError);
+    return { value, outsideScope: target.outsideScope };
+  }
+  async downloadFile(
+    projectId: string | undefined,
+    path: string,
+    showHidden: boolean,
+    send: (stream: Readable, size: number) => Promise<void>,
+  ) {
+    const target = await this.browsePath(projectId, path, showHidden);
+    return withPreviewFile(target.absolute, async (file, size) => {
+      await send(
+        file.createReadStream({ autoClose: false, start: 0, end: Math.max(0, size - 1) }),
+        size,
+      );
+    }).catch(browseError);
+  }
   async browseDocument(
     projectId: string | undefined,
     path: string,
@@ -294,7 +322,7 @@ export class ProjectFiles {
     await streamPdf(target.absolute, send).catch(browseError);
   }
   async browseImage(projectId: string | undefined, path: string, showHidden: boolean) {
-    const contentType = projectImageType(path);
+    const contentType = previewImageType(path);
     if (!contentType) throw new AppError('IMAGE_FORMAT', 'Choose a PNG, JPEG, or WebP image.', 415);
     const target = await this.browsePath(projectId, path, showHidden);
     return openImagePreview(target.absolute, contentType, (opened) => {

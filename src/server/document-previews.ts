@@ -1,5 +1,5 @@
-import { constants } from 'node:fs';
-import { open, realpath, type FileHandle } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
+import { withPreviewFile } from './file-preview-source.js';
 import type { Readable } from 'node:stream';
 import { Worker } from 'node:worker_threads';
 import type { DocumentPreview, DocumentPreviewRead } from '../shared/document-previews.js';
@@ -11,23 +11,16 @@ const maxPdfBytes = 32 * 1024 * 1024;
 const wordTimeoutMs = 5000;
 let wordPreviewActive = false;
 
-async function withFile<T>(
+function withFile<T>(
   path: string,
   limit: number,
   sizeError: string,
   read: (file: FileHandle, size: number) => Promise<T>,
 ) {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const info = await file.stat();
-    if ((await realpath(`/proc/self/fd/${file.fd}`)) !== path)
-      throw new AppError('FILE_CHANGED', 'The selected file changed. Open it again.', 409);
-    if (!info.isFile()) throw new AppError('FILE_TYPE', 'Choose a regular file or directory.', 415);
-    if (info.size > limit) throw new AppError('DOCUMENT_LIMIT', sizeError, 413);
-    return await read(file, info.size);
-  } finally {
-    await file.close();
-  }
+  return withPreviewFile(path, (file, size) => {
+    if (size > limit) throw new AppError('DOCUMENT_LIMIT', sizeError, 413);
+    return read(file, size);
+  });
 }
 
 async function readPdf<T>(path: string, read: (file: FileHandle, size: number) => Promise<T>) {
