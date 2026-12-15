@@ -329,8 +329,12 @@ test('long patch text wraps in both layouts, with unified changes on phones', as
   const file = panel.getByRole('region', { name: 'Changes in example.ts', exact: true });
   const patch = file.getByLabel('Patch for example.ts', { exact: true });
   await expect(patch).toBeVisible();
+  const resize = page.getByRole('separator', { name: 'Resize project panel' });
   await page.setViewportSize({ width: 1600, height: 800 });
-  await page.getByRole('separator', { name: 'Resize project panel' }).press('End');
+  // End uses the range from the last ResizeObserver update. The previous maximum is too narrow for split view.
+  await expect(resize).toHaveAttribute('aria-valuemax', '760');
+  await resize.press('End');
+  await expect(resize).toHaveAttribute('aria-valuenow', '760');
   for (const layout of ['Unified', 'Side by side', 'Phone']) {
     if (layout === 'Phone') {
       await page.setViewportSize({ width: 320, height: 800 });
