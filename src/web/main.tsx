@@ -1,3 +1,5 @@
+import { useConversationState } from './conversations/useConversationState';
+import { useConversationFeed } from './conversations/useConversationFeed';
 import { useCodexConfiguration } from './useCodexConfiguration';
 import { PreferencesDialog } from './PreferencesDialog';
 import { taskActivity } from './conversation-status';
@@ -6,20 +8,17 @@ import {
   interfaceLanguages,
   useInterfaceLanguage,
 } from './interface-language';
-import { linkedConversation, projectViews } from './project-navigation';
+import { linkedConversation } from './project-navigation';
 import { browserPreferencesKey, draftKey, save, saved, saveSettings } from './browser-storage';
-import { useMessageDelivery } from './useMessageDelivery';
-import {
-  isQuestionSummary,
-  parseQuestionReplies,
-  questionSourceItemId,
-} from '../shared/question-replies';
+import { useMessageDelivery } from './composer/useMessageDelivery';
+import { transcriptQuestions } from './transcript/questions';
+import { changesForTurn } from './changes/selection';
 import { imageLimits } from '../shared/images';
 import { hasHiddenPathSegment, type ProjectFileReferenceAttachment } from '../shared/project-files';
 import { ImageAttachmentView } from './ImageAttachments';
 import { ImagePreviewDialog } from './ContentPreview';
 import { MessageView } from './ConversationMessage';
-import { useLocalAttachments } from './useLocalAttachments';
+import { useLocalAttachments } from './composer/useLocalAttachments';
 import { readBrowserPreferences, type Preferences } from './browser-preferences';
 import {
   defaultSidebarWidths,
@@ -33,7 +32,6 @@ import { createRoot } from 'react-dom/client';
 import type {
   Action,
   Attachment,
-  Envelope,
   FileContent,
   Message,
   Project,
@@ -43,30 +41,25 @@ import type {
   Summary,
   System,
   Thread,
-  FileChange,
 } from '../shared/types';
 import { ApiError, message, post, request, onAuthenticationRequired } from './api';
-import { Feed } from './feed';
-import { ConversationSnapshot } from './conversation-snapshot';
 import { Brand, Icon, IconButton } from './primitives';
 import { Login } from './Login';
 import { Conversations } from './Conversations';
 import { QueuePanel } from './QueuePanel';
 import { Approval } from './Approval';
-import { DiffView, type DiffLayout } from './DiffView';
-import { FilesPanel, LinkedFilePreview } from './FilesPanel';
-import { resolveProjectFile, type ProjectFileReference } from './remarkProjectFileLinks';
+import { DiffView, type DiffLayout } from './changes/DiffView';
+import { FilesPanel, LinkedFilePreview } from './files/FilesPanel';
+import { resolveProjectFile, type ProjectFileReference } from './files/links';
 import { PanelMenu } from './PanelMenu';
 import { useWorkspaceLayout } from './useWorkspaceLayout';
 import { Transcript } from './Transcript';
 import { isTurnOutcome } from './TurnResult';
-import { historyLimit, liveRevision } from './history';
-import { useConversationTimeline } from './useConversationTimeline';
-import { useComposerTextareaHeight } from './useComposerTextareaHeight';
-import { recallComposerMessage, type ComposerHistory } from './composer-history';
-import { ConversationViewCache } from './conversation-view-cache';
-import { FilesReadCache } from './files-read-cache';
-import { applyConversationEvent } from './conversation-events';
+import { liveRevision } from './history';
+import { useConversationTimeline } from './conversations/useConversationTimeline';
+import { useComposerTextareaHeight } from './composer/useComposerTextareaHeight';
+import { recallComposerMessage, type ComposerHistory } from './composer/composer-history';
+import { FilesReadCache } from './files/files-read-cache';
 import { reloadStaleWebBuildAfterSignIn, useWebBuild } from './useWebBuild';
 import { InteractionDialog, ReviewDialog, StatusDialog } from './InteractionDialog';
 import { ContextUsageIndicator } from './UsageSettings';
@@ -93,7 +86,6 @@ const starters = [
   ['Review the code', 'Review the current code for potential bugs and explain your findings.'],
 ] as const;
 
-const streamBatchMs = 96;
 function App() {
   const [auth, setAuth] = useState<'loading' | 'login' | 'ready'>('loading');
   const [token, setToken] = useState('');
@@ -124,33 +116,33 @@ function App() {
     },
     [],
   );
-  const [selection, setSelection] = useState(() => {
-    const projectId = saved('codes.project');
-    const threadId =
-      linkedConversation(location.search) ||
-      saved('codes.thread') ||
-      (saved('codes.native-navigation')
-        ? ''
-        : projectViews(saved('codes.project-views'))[projectId]) ||
-      '';
-    return { projectId, threadId };
-  });
-  const { projectId, threadId } = selection;
-  const [sidebarUpdates, setSidebarUpdates] = useState<Summary[]>([]);
-  const [context, setContext] = useState<ProjectContext>();
-  const [thread, setThread] = useState<Thread>();
-  const conversationViews = useMemo(() => new ConversationViewCache(), []);
+  const conversation = useConversationState(auth);
+  const {
+    projectId,
+    threadId,
+    thread,
+    threadRef,
+    projectRef,
+    preview,
+    sidebarUpdates,
+    context,
+    contextBase,
+    contextProjectId,
+    contextReady,
+    directoryBlocked,
+    directoryIssue,
+    conversationConnection,
+    conversationError,
+    selectedSnapshot,
+    webFeed,
+    setThread,
+    setSelection,
+    setContext,
+    selectConversation,
+    conversationUpdated,
+    setConversationError,
+  } = conversation;
   const fileCache = useMemo(() => new FilesReadCache(), [auth]);
-  const liveThread = useRef(thread);
-  liveThread.current = thread;
-  const preview =
-    auth === 'ready' && threadId && thread?.id !== threadId
-      ? conversationViews.peek(threadId, projectId)
-      : undefined;
-  const contextProjectId = threadId ? (thread?.id === threadId ? thread.projectId : '') : projectId;
-  const contextBase = threadId ? '/threads/' + threadId : '/projects/' + projectId;
-  const contextReady = !!contextProjectId && context?.project.id === contextProjectId;
-  const directoryBlocked = contextReady && !context.directory.available;
 
   const [dialog, setDialog] = useState<
     'preferences' | 'review' | 'status' | 'codex-login' | 'usage-from-status'
@@ -189,8 +181,6 @@ function App() {
     const stored = save(browserPreferencesKey, JSON.stringify(value));
     setPreferencesError(stored ? '' : 'Changes apply now, but this browser could not save them.');
   };
-  const threadRef = useRef(threadId);
-  threadRef.current = threadId;
   const composerControls = useRef<ComposerControlsHandle>(null);
   const [mode, setMode] = useState<'default' | 'plan'>('default');
   const settings: Settings = { mode };
@@ -214,8 +204,6 @@ function App() {
   const [error, setError] = useState('');
   const [connection, setConnection] = useState('Connecting');
   const [connectionError, setConnectionError] = useState('');
-  const [conversationConnection, setConversationConnection] = useState('Connecting');
-  const [conversationError, setConversationError] = useState('');
   const [retry, setRetry] = useState(0);
   const [prefersDark, setPrefersDark] = useState(
     window.matchMedia('(prefers-color-scheme: dark)').matches,
@@ -286,10 +274,6 @@ function App() {
   const [directory, setDirectory] = useState('');
   const showHiddenFiles = preferences.showHiddenFiles;
   const [filePath, setFilePath] = useState<string>();
-  const selectedSnapshot = useRef<ConversationSnapshot | undefined>(undefined);
-  const webFeed = useRef<Feed<{ cursor: { seq: number; epoch: string } }> | undefined>(undefined);
-  const projectRef = useRef(projectId);
-  projectRef.current = projectId;
   const notice = useCallback((e: unknown) => {
     if (e instanceof ApiError && (e.code === 'AUTH_REQUIRED' || e.status === 401)) {
       setError('Codes session expired. Sign in again. Your draft is saved in this browser.');
@@ -374,10 +358,10 @@ function App() {
     window.location.reload();
   };
   const hasInput = !!draft.trim() || attachments.some((entry) => entry.kind === 'image');
-  const connectionStatus = useCallback((status: string) => {
+  const connectionStatus = useCallback((status: string, source: 'feed' | 'online') => {
     // A conversation switch replaces the subscription while the workspace stays reachable.
     setConnection((current) =>
-      status === 'Connecting' && current === 'Connected' ? current : status,
+      source === 'feed' && status === 'Connecting' && current === 'Connected' ? current : status,
     );
     if (status === 'Connected') setConnectionError('');
   }, []);
@@ -490,52 +474,6 @@ function App() {
       setMaintenanceBusy(false);
     }
   };
-  const conversationUpdated = useCallback((value: Summary, updateThread = true) => {
-    const {
-      id,
-      projectId,
-      title,
-      state,
-      updatedAt,
-      archived,
-      managementPending,
-      executionPending,
-      forkedFromId,
-      queueCount,
-      queuePaused,
-      queueIssue,
-      executionUnknown,
-      sidebarActivity,
-      expiredQuestion,
-    } = value;
-    const summary: Summary = {
-      id,
-      projectId,
-      title,
-      state,
-      updatedAt,
-      archived,
-      managementPending,
-      executionPending,
-      forkedFromId,
-      queueCount,
-      queuePaused,
-      queueIssue,
-      executionUnknown,
-      sidebarActivity,
-      expiredQuestion,
-    };
-    setSidebarUpdates((rows) => [summary, ...rows.filter((row) => row.id !== id)].slice(0, 100));
-    if (updateThread)
-      setThread((current) => (current?.id === summary.id ? { ...current, ...summary } : current));
-  }, []);
-  useEffect(() => {
-    if (auth !== 'ready') {
-      conversationViews.clear();
-      setSidebarUpdates([]);
-      setContext(undefined);
-    }
-  }, [auth, conversationViews]);
   useEffect(() => {
     setThread((current) =>
       auth === 'ready' && current?.projectId === projectId && current.id === threadId
@@ -565,24 +503,9 @@ function App() {
       const changed = id !== threadRef.current || owner !== projectRef.current;
       if (changed) {
         switchConversation(id, owner);
-        conversationViews.refreshRecency(id, owner);
-        const leaving = liveThread.current;
-        if (
-          auth === 'ready' &&
-          leaving?.id === threadRef.current &&
-          leaving.projectId === projectRef.current
-        )
-          conversationViews.remember(leaving);
-        selectedSnapshot.current?.close();
-        setConversationConnection('Connecting');
-        setConversationError('');
       }
-      setThread((current) =>
-        current?.id === id && current.projectId === owner ? current : undefined,
-      );
-      setSelection({ projectId: owner, threadId: id });
+      selectConversation(id, owner);
       if (changed) {
-        setContext(undefined);
         setFilePath(undefined);
         setDirectory('');
         setAttachments([]);
@@ -592,9 +515,9 @@ function App() {
       if (changed) setPanel(null);
       if (window.innerWidth <= 1099) setSidebar(false);
     },
-    [auth, conversationViews, switchConversation],
+    [selectConversation, switchConversation],
   );
-  const loadingConversation = !!threadId && (!thread || thread.id !== threadId);
+  const { loadingConversation } = conversation;
   const deliveryConnection =
     connection === 'Connected' && threadId ? conversationConnection : connection;
   const clearAcceptedDraft = (id: string, version: number, origin = id) => {
@@ -630,18 +553,11 @@ function App() {
   } = useMessageDelivery({
     auth,
     connection: deliveryConnection,
-    projectId,
-    threadId,
-    thread,
-    threadRef,
-    loadingConversation,
-    contextReady,
-    directoryBlocked,
+    conversation,
     uploadsPending: localAttachments.pending > 0,
     busy,
     setBusy,
     setError,
-    setThread,
     notice: deliveryNotice,
     connectionFailure: notice,
     reconnect: () => selectedSnapshot.current?.refresh(),
@@ -687,171 +603,64 @@ function App() {
     setAttachments(branchContext.current?.id === threadId ? branchContext.current.attachments : []);
     branchContext.current = undefined;
   }, [threadId, projectId, auth]);
-  useEffect(() => {
-    if (auth !== 'ready') return;
-    const deltas = new Map<string, string>();
-    let flushTimer: ReturnType<typeof setTimeout> | undefined;
-    const flush = () => {
-      clearTimeout(flushTimer);
-      flushTimer = undefined;
-      if (!deltas.size) return;
-      const changes = new Map(deltas);
-      deltas.clear();
-      setThread((t) =>
-        t?.id === threadId
-          ? {
-              ...t,
-              messages: t.messages.map((m) =>
-                changes.has(m.id) ? { ...m, text: m.text + changes.get(m.id) } : m,
-              ),
-            }
-          : t,
-      );
-    };
-    const event = (e: Envelope) => {
-      if (e.threadId !== threadId) return;
-      if (projectId && e.kind === 'item' && (e.data as Message).kind === 'change')
-        fileCache.invalidate(projectId);
-      if (e.kind === 'text') {
-        const d = e.data as { id: string; delta: string };
-        deltas.set(d.id, (deltas.get(d.id) ?? '') + d.delta);
-        flushTimer ??= setTimeout(flush, streamBatchMs);
-        return;
-      }
-      flush();
-      if (e.kind === 'queue') observeQueue();
-      if (
-        e.kind === 'state' &&
-        Object.hasOwn(e.data as object, 'pending') &&
-        !(e.data as Partial<Thread>).pending
-      ) {
-        clearSendReceipt();
-      }
-      setThread((thread) => applyConversationEvent(thread, e));
-    };
-    const selected = threadId
-      ? new ConversationSnapshot(
-          threadId,
-          (snapshot) => {
-            if (threadRef.current !== threadId) return;
-            if (snapshot.thread.projectId !== projectId) {
-              fileCache.invalidate(projectId);
-              setSelection({ projectId: snapshot.thread.projectId, threadId });
-            }
-            if (snapshot.context) {
-              const workspace = snapshot.context.project;
-              setProjects((list) =>
-                list.some((entry) => entry.id === workspace.id) ? list : [...list, workspace],
-              );
-              setContext(snapshot.context);
-              if (!snapshot.context.directory.available) {
-                fileCache.invalidate(workspace.id);
-                setFilePath(undefined);
-              }
-            }
-            deltas.clear();
-            observeQueue();
-            setThread({
-              ...snapshot.thread,
-              messages: snapshot.thread.messages.slice(-historyLimit),
-            });
-            // Project summaries may arrive while subscriptions switch. The selected
-            // snapshot is also the authoritative summary for the navigation list.
-            if (notifyInBackground) notifications.observe(snapshot.thread, false);
-            conversationUpdated(snapshot.thread);
-          },
-          event,
-          (status, error) => {
-            if (status === 'Unavailable') conversationViews.forget(threadId);
-            setConversationConnection(status);
-            setConversationError(error ? message(error) : '');
-          },
-        )
-      : undefined;
-    selectedSnapshot.current = selected;
-
-    const stream = new Feed<{ cursor: { seq: number; epoch: string } }>(
-      threadId,
-      ({ cursor }) => selected?.prepare(cursor.epoch),
-      (event) => {
-        if (event.kind === 'summary') {
-          const row = event.data as Summary;
-          if (notifyInBackground)
-            notifications.observe(
-              row,
-              true,
-              interfaceLanguages[latestPreferences.current.language].t,
-              latestPreferences.current.notificationEvents,
-            );
-          conversationUpdated(row, false);
-        } else if (event.kind === 'project') {
-          const { id, name } = event.data as Project;
-          projectUpdated({ id, name });
-        } else if (event.kind === 'project-archive') projectUpdated(event.data as ProjectUpdate);
-        else if (event.kind === 'codex-configuration') refreshConfiguration();
-        else if (event.kind === 'codex-catalog') {
-          refreshCatalog();
-          refreshConfiguration();
-        } else if (event.kind === 'codex-account') {
-          invalidateCodexConnection();
-          setUsageRevision((revision) => revision + 1);
-        } else if (event.kind === 'runtime') {
-          setSystem(event.data as System);
-          invalidateCodexConnection();
-          setUsageRevision((revision) => revision + 1);
-        } else selected?.receive(event);
-      },
-      (status) => {
-        if (status === 'Connected') void selected?.refresh();
-        else selected?.close();
-        connectionStatus(status);
-      },
-      'workspace',
-      connectionFailure,
-    );
-    webFeed.current = stream;
-    const offline = () => stream.offline();
-    const focus = () => {
-      if (!notifyInBackground && document.visibilityState !== 'visible') stream.suspend();
-      else if (!navigator.onLine) offline();
-      else void stream.connect();
-    };
-    focus();
-    if (!notifyInBackground) document.addEventListener('visibilitychange', focus);
-    const online = () => {
-      setConnection('Connecting');
-      if (navigator.onLine && (notifyInBackground || document.visibilityState === 'visible'))
-        void stream.reconnect();
-      else focus();
-    };
-    window.addEventListener('online', online);
-    window.addEventListener('offline', offline);
-    return () => {
-      stream.close();
-      webFeed.current = undefined;
-      selected?.close();
-      selectedSnapshot.current = undefined;
-      window.removeEventListener('offline', offline);
-      clearTimeout(flushTimer);
-      document.removeEventListener('visibilitychange', focus);
-      window.removeEventListener('online', online);
-    };
-  }, [
-    threadId,
-    projectId,
+  useConversationFeed({
+    conversation,
+    active: auth === 'ready',
     retry,
-    auth,
     notifyInBackground,
-    notifications,
-    fileCache,
-    refreshCatalog,
-    refreshConfiguration,
-    invalidateCodexConnection,
-    connectionStatus,
-    connectionFailure,
-    conversationUpdated,
-    projectUpdated,
-  ]);
+    onWorkspaceEvent(event) {
+      if (event.kind === 'summary') {
+        const row = event.data as Summary;
+        if (notifyInBackground)
+          notifications.observe(
+            row,
+            true,
+            interfaceLanguages[latestPreferences.current.language].t,
+            latestPreferences.current.notificationEvents,
+          );
+        conversationUpdated(row, false);
+      } else if (event.kind === 'project') {
+        const { id, name } = event.data as Project;
+        projectUpdated({ id, name });
+      } else if (event.kind === 'project-archive') projectUpdated(event.data as ProjectUpdate);
+      else if (event.kind === 'codex-configuration') refreshConfiguration();
+      else if (event.kind === 'codex-catalog') {
+        refreshCatalog();
+        refreshConfiguration();
+      } else if (event.kind === 'codex-account') {
+        invalidateCodexConnection();
+        setUsageRevision((revision) => revision + 1);
+      } else if (event.kind === 'runtime') {
+        setSystem(event.data as System);
+        invalidateCodexConnection();
+        setUsageRevision((revision) => revision + 1);
+      } else return false;
+      return true;
+    },
+    onSnapshot(snapshot) {
+      if (snapshot.thread.projectId !== projectId) {
+        fileCache.invalidate(projectId);
+      }
+      if (snapshot.context) {
+        const workspace = snapshot.context.project;
+        setProjects((list) =>
+          list.some((entry) => entry.id === workspace.id) ? list : [...list, workspace],
+        );
+        if (!snapshot.context.directory.available) {
+          fileCache.invalidate(workspace.id);
+          setFilePath(undefined);
+        }
+      }
+
+      observeQueue();
+      if (notifyInBackground) notifications.observe(snapshot.thread, false);
+    },
+    onChange: () => fileCache.invalidate(projectId),
+    onQueue: observeQueue,
+    onAccepted: clearSendReceipt,
+    onConnection: connectionStatus,
+    onFailure: connectionFailure,
+  });
   useComposerTextareaHeight(composer, draft, auth === 'ready' && !queueEditing);
   const changeDraft = useCallback(
     (value: string, recalling = false) => {
@@ -947,8 +756,10 @@ function App() {
     setBusy(true);
     try {
       const updated = await post<Thread>('/threads/' + threadId + '/retry-writer');
-      setThread(updated);
-      setError('');
+      if (threadRef.current === threadId) {
+        setThread(updated);
+        setError('');
+      }
     } catch (error) {
       notice(error);
     } finally {
@@ -1091,121 +902,22 @@ function App() {
       if (item.kind === 'assistant') tails.set(item.turnId, item.id);
     return tails;
   }, [thread?.messages]);
-  const lastTurn = thread?.turnId;
-  const changeTurns = new Set(
-    reviewMessages
-      .filter((item) => item.kind === 'change' && item.files?.length)
-      .map((item) => item.turnId),
-  );
-  const earlierChangeTurns = [...changeTurns].filter((id) => id !== lastTurn).reverse();
-  const lastTurnHasChanges = !!thread?.diff || (!!lastTurn && changeTurns.has(lastTurn));
-  const defaultDiffScope = lastTurnHasChanges ? '' : (earlierChangeTurns[0] ?? '');
-  const selectedDiffScope =
-    diffTurn === '' || (diffTurn && earlierChangeTurns.includes(diffTurn))
-      ? diffTurn
-      : defaultDiffScope;
-  const selectedDiffTurn = selectedDiffScope || lastTurn;
-  const changeFiles = new Map<string, FileChange>();
-  for (const message of reviewMessages)
-    if (message.kind === 'change' && message.turnId === selectedDiffTurn)
-      for (const file of message.files ?? [])
-        changeFiles.set(message.id + ':' + (file.movePath ?? file.path), file);
-  const diffPatch = selectedDiffTurn === thread?.turnId ? thread?.diff : undefined;
-  const changeTruncated = reviewMessages.some(
-    (item) => item.kind === 'change' && item.turnId === selectedDiffTurn && item.truncated,
-  );
-  const unresolvedQuestions =
-    thread?.actions.filter(
-      (action) => action.kind === 'questions' && ['pending', 'responding'].includes(action.status),
-    ) ?? [];
-  const inlineQuestions = new Map(
-    thread?.actions
-      .filter((action) => action.kind === 'questions')
-      .map((action) => [action.id, action]),
-  );
-  const questionsByItem = new Map(
-    [...inlineQuestions.values()]
-      .filter((action) => action.async && action.afterMessageId)
-      .flatMap((action) =>
-        [action.afterMessageId, ...(action.legacyQuestion?.itemIds ?? [])]
-          .filter(Boolean)
-          .map((id) => [id, action] as const),
-      ),
-  );
-  const pendingFollowUps =
-    thread?.steering?.filter(
-      (entry) =>
-        !entry.questionReply && (entry.state === 'dispatching' || entry.state === 'unknown'),
-    ) ?? [];
-  const pending = thread?.pending;
-  // A native turn owns an accepted prompt even after it leaves the live window.
-  // Reviews have no guaranteed native user item to replace their preview.
-  const pendingPreview =
-    timelineLatest &&
-    pending &&
-    (pending.kind === 'review' || (!pending.turnId && pending.state !== 'acknowledged')) &&
-    !parseQuestionReplies(pending.text ?? '') &&
-    !visibleMessages.some((item) => item.clientId === pending.id)
-      ? pending
-      : undefined;
-  const visibleTurnIds = new Set(visibleMessages.map((item) => item.turnId));
-  const transcriptMessages = visibleMessages.flatMap((item) => {
-    if (!item.answeredQuestions?.length) return [item];
-    const standalone = item.answeredQuestions.filter(({ questionItemId, question }) => {
-      if (!questionItemId) return true;
-      const source = questionSourceItemId(questionItemId);
-      const action = questionsByItem.get(source);
-      if (!action?.submittedAnswers) return true;
-      const answers = action.submittedAnswers;
-      // Older reply envelopes used the source item ID and the question text.
-      return (
-        !Object.hasOwn(
-          answers,
-          action.legacyQuestion?.questionIds[questionItemId] ?? questionItemId,
-        ) &&
-        (questionItemId !== source ||
-          !action.questions?.some(
-            (entry) => entry.question === question && Object.hasOwn(answers, entry.id),
-          ))
-      );
-    });
-    if (!standalone.length) return [];
-    return standalone.length === item.answeredQuestions.length
-      ? [item]
-      : [{ ...item, answeredQuestions: standalone }];
-  });
-  for (const action of [...inlineQuestions.values()].reverse()) {
-    // A resolved question belongs to its history page. Open requests must remain reachable.
-    if (
-      !visibleTurnIds.has(action.turnId) &&
-      (!timelineLatest || action.status === 'answered' || action.status === 'expired')
-    )
-      continue;
-    const last = transcriptMessages.findLastIndex((item) => item.turnId === action.turnId);
-    const anchor = transcriptMessages.findLastIndex(
-      (item) => item.id === action.afterMessageId && item.turnId === action.turnId,
-    );
-    const legacyAnchor =
-      anchor < 0 && action.legacyQuestion
-        ? transcriptMessages.findLastIndex(
-            (item) =>
-              action.legacyQuestion?.itemIds.includes(item.id) && item.turnId === action.turnId,
-          )
-        : -1;
-    const at = anchor >= 0 ? anchor : legacyAnchor >= 0 ? legacyAnchor : last;
-    transcriptMessages.splice(at < 0 ? transcriptMessages.length : at + 1, 0, {
-      id: action.id,
-      kind: 'question',
-      turnId: action.turnId,
-      text: '',
-    });
-  }
-  const renderedMessages = transcriptMessages.filter(
-    (item) =>
-      !item.asyncQuestions ||
-      questionsByItem.get(item.id)?.turnId !== item.turnId ||
-      !isQuestionSummary(item.text, item.asyncQuestions),
-  );
+  const {
+    earlierChangeTurns,
+    lastTurnHasChanges,
+    selectedDiffScope,
+    selectedDiffTurn,
+    changeFiles,
+    diffPatch,
+    changeTruncated,
+  } = changesForTurn(thread, reviewMessages, diffTurn);
+  const {
+    inlineQuestions,
+    unresolvedQuestions,
+    renderedMessages,
+    pendingPreview,
+    pendingFollowUps,
+  } = transcriptQuestions(thread, visibleMessages, timelineLatest);
   const openProjectFile = useCallback(
     (path: string) => {
       if (!contextReady || directoryBlocked) return;
@@ -1984,7 +1696,7 @@ function App() {
         )}
         {directoryBlocked && (
           <div className="conversation-lock-banner directory-unavailable" role="alert">
-            <span>{t(context.directory.message ?? '')}</span>
+            <span>{t(directoryIssue ?? '')}</span>
             <button
               disabled={busy}
               onClick={() => {
@@ -2625,7 +2337,7 @@ function App() {
               fileCache={fileCache}
               key={contextBase}
               apiBase={contextReady && !directoryBlocked ? contextBase : undefined}
-              directoryIssue={directoryBlocked ? context.directory.message : undefined}
+              directoryIssue={directoryIssue}
               projectId={contextProjectId}
               projectName={project?.name ?? t('Project')}
               projectArchived={project?.archived}

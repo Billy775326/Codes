@@ -1,11 +1,5 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type RefObject,
-  type SetStateAction,
-} from 'react';
+import type { useConversationState } from '../conversations/useConversationState';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   sameSettings,
   type Attachment,
@@ -15,10 +9,10 @@ import {
   type ReviewTarget,
   type Settings,
   type Thread,
-} from '../shared/types';
-import { ApiError, post, request } from './api';
-import type { Preferences } from './browser-preferences';
-import { save, saved } from './browser-storage';
+} from '../../shared/types';
+import { ApiError, post, request } from '../api';
+import type { Preferences } from '../browser-preferences';
+import { save, saved } from '../browser-storage';
 
 const sameQueueDraft = (a: QueuePayload, b: QueuePayload) =>
   a.text === b.text &&
@@ -28,18 +22,21 @@ const sameQueueDraft = (a: QueuePayload, b: QueuePayload) =>
 interface MessageDeliveryOptions {
   auth: 'loading' | 'login' | 'ready';
   connection: string;
-  projectId: string;
-  threadId: string;
-  thread: Thread | undefined;
-  threadRef: RefObject<string>;
-  loadingConversation: boolean;
-  contextReady: boolean;
-  directoryBlocked: boolean;
+  conversation: Pick<
+    ReturnType<typeof useConversationState>,
+    | 'projectId'
+    | 'threadId'
+    | 'thread'
+    | 'threadRef'
+    | 'loadingConversation'
+    | 'contextReady'
+    | 'directoryBlocked'
+    | 'setThread'
+  >;
   uploadsPending: boolean;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   setError: (text: string) => void;
-  setThread: Dispatch<SetStateAction<Thread | undefined>>;
   notice: (error: unknown) => void;
   connectionFailure: (error: unknown) => void;
   reconnect: () => Promise<void> | undefined;
@@ -62,18 +59,20 @@ interface MessageDeliveryOptions {
 export function useMessageDelivery({
   auth,
   connection,
-  projectId,
-  threadId,
-  thread,
-  threadRef,
-  loadingConversation,
-  contextReady,
-  directoryBlocked,
+  conversation: {
+    projectId,
+    threadId,
+    thread,
+    threadRef,
+    loadingConversation,
+    contextReady,
+    directoryBlocked,
+    setThread,
+  },
   uploadsPending,
   busy,
   setBusy,
   setError,
-  setThread,
   notice,
   connectionFailure,
   reconnect,

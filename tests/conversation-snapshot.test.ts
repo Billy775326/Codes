@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { ConversationSnapshot } from '../src/web/conversation-snapshot';
+import { ConversationSnapshot } from '../src/web/conversations/conversation-snapshot';
 import { limits, type Envelope } from '../src/shared/types';
 
 const epoch = 'workspace-epoch';

@@ -1,19 +1,15 @@
+import { remarkProjectFileLinks } from './files/remarkProjectFileLinks';
 import { useInterfaceLanguage } from './interface-language';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Markdown, { type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { MarkdownLink } from './MarkdownLink';
-import {
-  remarkProjectFileLinks,
-  resolveMessageFile,
-  workspaceImagePath,
-  type ProjectFileReference,
-} from './remarkProjectFileLinks';
-import { remarkVisualizationLinks } from './remarkVisualizationLinks';
+import { resolveMessageFile, workspaceImagePath, type ProjectFileReference } from './files/links';
+import { remarkVisualizationLinks } from './files/remarkVisualizationLinks';
 import { workspaceImageUrl } from '../shared/images';
 import type { FileBrowserResult, FileLocation } from '../shared/project-files';
 import { message, request } from './api';
-import { fileBrowserUrl } from './file-browser';
+import { fileBrowserUrl } from './files/file-browser';
 import { limits } from '../shared/types';
 import { IconButton } from './primitives';
 import { InteractionDialog } from './InteractionDialog';

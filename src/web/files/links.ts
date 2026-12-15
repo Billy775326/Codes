@@ -1,19 +1,12 @@
-import type { Parent, Root } from 'mdast';
-import { projectImageType } from '../shared/images';
-import { documentPreviewFormat } from '../shared/document-previews';
-import type { Project } from '../shared/types';
-import { isHtmlFile } from './file-browser';
+import { previewKind } from '../../shared/document-previews';
+import type { Project } from '../../shared/types';
 
 export function workspaceImagePath(url: string | undefined, projectPath: string | undefined) {
   if (!url) return;
-  let path: string;
-  try {
-    path = decodeURIComponent(url.split(/[?#]/, 1)[0] ?? '').replace(/^(?:\.\/)+/, '');
-  } catch {
-    return;
-  }
+  const path = messageFilePath(url)?.replace(/^(?:\.\/)+/, '');
+  if (!path) return;
   if (
-    !projectImageType(path) ||
+    previewKind(path) !== 'image' ||
     path.startsWith('//') ||
     /^[a-z][a-z\d+.-]*:/i.test(path) ||
     /[\\\x00-\x1f\x7f]/.test(path)
@@ -51,8 +44,8 @@ export function resolveMessageFile(
   const relative = href.replace(/^(?:\.\/)+/, '');
   const path = messageFilePath(relative);
   if (!path) return;
-  const markdown = /\.(?:md|markdown)$/i.test(path);
-  if (!markdown && !isHtmlFile(path) && !documentPreviewFormat(path)) return;
+  const kind = previewKind(path);
+  if (kind === 'text' || kind === 'image') return;
   return resolveFile(encodeFilePath(projectPath.replace(/\/$/, '')) + '/' + relative);
 }
 
@@ -82,33 +75,4 @@ export function resolveProjectFile(
   }
   if (owner) return { projectId: owner.id, path: path.slice(prefixLength) };
   if (includeServerPaths) return { path };
-}
-
-/** Convert plain project-file anchors while keeping arbitrary HTML escaped. */
-export function remarkProjectFileLinks({
-  projectPath,
-  resolveFile,
-}: {
-  projectPath?: string;
-  resolveFile: (href: string | undefined) => ProjectFileReference | undefined;
-}) {
-  return (tree: Root) => {
-    const rewrite = ({ children }: Parent) => {
-      for (let index = 0; index < children.length; index++) {
-        const node = children[index]!;
-        if ('children' in node) rewrite(node);
-        if (node.type !== 'html') continue;
-        const label = children[index + 1];
-        const end = children[index + 2];
-        if (label?.type !== 'text' || end?.type !== 'html' || !/^<\/a\s*>$/i.test(end.value))
-          continue;
-        const match = /^<a\s+href\s*=\s*(?:"([^"]+)"|'([^']+)')\s*>$/i.exec(node.value);
-        const href = match?.[1] ?? match?.[2];
-        if (href && (resolveFile(href) || workspaceImagePath(href, projectPath))) {
-          children.splice(index, 3, { type: 'link', url: href, children: [label] });
-        }
-      }
-    };
-    rewrite(tree);
-  };
 }

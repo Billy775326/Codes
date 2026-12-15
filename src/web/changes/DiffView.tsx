@@ -1,4 +1,4 @@
-import { useInterfaceLanguage } from './interface-language';
+import { useInterfaceLanguage } from '../interface-language';
 import { memo, useEffect, useRef, useMemo, useState } from 'react';
 import {
   diffLimits,
@@ -6,10 +6,10 @@ import {
   parseFileDiffs,
   type DiffFile,
   type DiffLine,
-} from '../shared/diff';
-import type { FileChange } from '../shared/types';
-import { Icon, IconButton } from './primitives';
-import './diff.css';
+} from '../../shared/diff';
+import type { FileChange } from '../../shared/types';
+import { Icon, IconButton } from '../primitives';
+import '../diff.css';
 
 export type DiffLayout = 'unified' | 'split';
 interface SplitLine {

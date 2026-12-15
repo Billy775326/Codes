@@ -1,6 +1,6 @@
 import type { Parent, Root } from 'mdast';
-import { isHtmlFile } from './file-browser';
-import { encodeFilePath, type ProjectFileReference } from './remarkProjectFileLinks';
+import { previewKind } from '../../shared/document-previews';
+import { encodeFilePath, type ProjectFileReference } from './links';
 
 const marker = /^\s*\uE200visualize\uE202(\{[^\r\n]{1,8192}\})\uE201\s*$/u;
 
@@ -26,7 +26,8 @@ export function remarkVisualizationLinks({
         try {
           const value: unknown = JSON.parse(payload);
           const path = value && typeof value === 'object' && 'path' in value ? value.path : null;
-          if (typeof path !== 'string' || !path.startsWith('/') || !isHtmlFile(path)) continue;
+          if (typeof path !== 'string' || !path.startsWith('/') || previewKind(path) !== 'html')
+            continue;
           const url = encodeFilePath(path);
           if (!resolveFile(url)) continue;
           node.children = [

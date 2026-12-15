@@ -2,7 +2,7 @@ import { useInterfaceLanguage } from './interface-language';
 import { useRef, useState } from 'react';
 import type { Action } from '../shared/types';
 import { message, post } from './api';
-import { DiffView } from './DiffView';
+import { DiffView } from './changes/DiffView';
 import './questions.css';
 
 export function Approval({

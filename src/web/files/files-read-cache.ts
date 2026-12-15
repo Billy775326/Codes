@@ -1,4 +1,4 @@
-import type { FileBrowserResult } from '../shared/project-files';
+import type { FileBrowserResult } from '../../shared/project-files';
 
 export type FileCacheKind = 'directory' | 'preview';
 const byteBudget = 2 * 1024 * 1024;

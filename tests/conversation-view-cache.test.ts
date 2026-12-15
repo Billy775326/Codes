@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Message, Thread } from '../src/shared/types';
-import { ConversationViewCache } from '../src/web/conversation-view-cache';
+import { ConversationViewCache } from '../src/web/conversations/conversation-view-cache';
 
 function conversation(id: string, messages: Message[], projectId = 'project'): Thread {
   return {

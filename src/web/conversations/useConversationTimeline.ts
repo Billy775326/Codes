@@ -7,9 +7,9 @@ import {
   useState,
   type HTMLAttributes,
 } from 'react';
-import type { Thread } from '../shared/types';
+import type { Thread } from '../../shared/types';
 import type { ConversationView } from './conversation-view-cache';
-import { ApiError, message, request } from './api';
+import { ApiError, message, request } from '../api';
 import {
   earlierWindow,
   linkedToLatest,
@@ -18,7 +18,7 @@ import {
   type HistoryDirection,
   type HistoryPage,
   type HistoryWindow,
-} from './history';
+} from '../history';
 
 interface ReadingPosition {
   turnId: string;

@@ -1,5 +1,5 @@
-import type { Action, Envelope, Message, QueueState, Thread } from '../shared/types';
-import { historyLimit } from './history';
+import type { Action, Envelope, Message, QueueState, Thread } from '../../shared/types';
+import { historyLimit } from '../history';
 
 export function applyConversationEvent(thread: Thread | undefined, event: Envelope) {
   const t = thread;

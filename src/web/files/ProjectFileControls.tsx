@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { projectFileLimits } from '../shared/project-files';
-import { ApiError, message, reportAuthenticationError, request } from './api';
+import { projectFileLimits } from '../../shared/project-files';
+import { ApiError, message, reportAuthenticationError, request } from '../api';
 import { projectFileUrl } from './file-browser';
-import { useInterfaceLanguage } from './interface-language';
-import { PanelMenu } from './PanelMenu';
-import { Icon, IconButton } from './primitives';
+import { useInterfaceLanguage } from '../interface-language';
+import { PanelMenu } from '../PanelMenu';
+import { Icon, IconButton } from '../primitives';
 
 export function ProjectFileControls({
   projectId,

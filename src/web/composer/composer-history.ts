@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react';
-import type { Message } from '../shared/types';
+import type { Message } from '../../shared/types';
 
 export interface ComposerHistory {
   entries: readonly string[];

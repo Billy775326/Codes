@@ -1,19 +1,11 @@
-import { useInterfaceLanguage } from './interface-language';
+import { useInterfaceLanguage } from '../interface-language';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useFileRead, type FileCacheScope } from './useFileRead';
 import {
-  memo,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from 'react';
-import { projectImageType } from '../shared/images';
-import {
-  documentPreviewFormat,
+  previewKind,
   type DocumentPreview,
   type DocumentPreviewRead,
-} from '../shared/document-previews';
+} from '../../shared/document-previews';
 import {
   hasHiddenPathSegment,
   type FileBrowserResult,
@@ -21,119 +13,17 @@ import {
   type FileLocation,
   type ProjectFilePage,
   type ProjectFileReferenceAttachment,
-} from '../shared/project-files';
-import type { FileContent } from '../shared/types';
-import { ApiError, message, request } from './api';
-import { fileBrowserUrl, isHtmlFile, projectFileUrl } from './file-browser';
+} from '../../shared/project-files';
+import type { FileContent } from '../../shared/types';
+import { ApiError, message, request } from '../api';
+import { fileBrowserUrl, projectFileUrl } from './file-browser';
 import { ProjectFileControls } from './ProjectFileControls';
-import { BrowserImagePreview, HtmlPreview } from './ContentPreview';
-import { InteractionDialog } from './InteractionDialog';
-import { Icon, IconButton } from './primitives';
-import type { ProjectFileReference } from './remarkProjectFileLinks';
-import type { FileCacheKind, FilesReadCache } from './files-read-cache';
-import './files-panel.css';
-
-type ReadResult<T> =
-  { url: string; value: T; outsideScope?: boolean } | { url: string; error: string; code?: string };
-
-type FileCacheScope = { cache: FilesReadCache; projectId: string };
-const noSubscription = () => () => {};
-const noRevision = () => 0;
-
-function useRead<T>(
-  url: string | undefined,
-  browserUrl?: string,
-  onScopeWarning?: () => void,
-  scope?: FileCacheScope,
-  kind: FileCacheKind = 'directory',
-  readBrowser?: (url: string, signal: AbortSignal, previous?: T) => Promise<FileBrowserResult<T>>,
-) {
-  const [result, setResult] = useState<{
-    value: ReadResult<T>;
-    identity: string;
-    revision: number;
-  }>();
-  const [attempt, setAttempt] = useState(0);
-  const key = url ?? browserUrl;
-  const { cache, projectId } = scope ?? {};
-  const revision = useSyncExternalStore(
-    cache?.subscribe ?? noSubscription,
-    cache?.revision ?? noRevision,
-  );
-  const identity = JSON.stringify([projectId, kind, url, browserUrl]);
-  const cacheKey = cache && key ? identity : undefined;
-  useEffect(() => {
-    if (!key) return;
-    if (cacheKey) cache?.touch(cacheKey);
-    const controller = new AbortController();
-    const load = async () => {
-      if (url) {
-        try {
-          return { value: await request<T>(url, {}, controller.signal), outsideScope: false };
-        } catch (error) {
-          if (!browserUrl || !(error instanceof ApiError) || error.code !== 'PATH_DENIED')
-            throw error;
-        }
-      }
-      return readBrowser
-        ? readBrowser(
-            browserUrl!,
-            controller.signal,
-            cacheKey ? cache?.peek<T>(cacheKey)?.value : undefined,
-          )
-        : request<FileBrowserResult<T>>(browserUrl!, {}, controller.signal);
-    };
-    void load().then(
-      (value) => {
-        if (!controller.signal.aborted && (!cache || cache.revision() === revision)) {
-          if (cache && cacheKey && projectId) cache.remember(cacheKey, projectId, kind, value);
-          setResult({ value: { url: key, ...value }, identity, revision });
-          if (value.outsideScope) onScopeWarning?.();
-        }
-      },
-      (error) => {
-        if (!controller.signal.aborted && (!cache || cache.revision() === revision)) {
-          if (cacheKey) cache?.forget(cacheKey);
-          setResult({
-            value: {
-              url: key,
-              error: message(error),
-              code: error instanceof ApiError ? error.code : undefined,
-            },
-            identity,
-            revision,
-          });
-        }
-      },
-    );
-    return () => controller.abort();
-  }, [
-    key,
-    url,
-    browserUrl,
-    attempt,
-    onScopeWarning,
-    cache,
-    cacheKey,
-    projectId,
-    kind,
-    revision,
-    identity,
-    readBrowser,
-  ]);
-  const current =
-    result?.identity === identity && result.revision === revision ? result.value : undefined;
-  const cached = !current && cacheKey ? cache?.peek<T>(cacheKey) : undefined;
-  return {
-    result: current ?? (cached && key ? { url: key, ...cached } : undefined),
-    fromCache: !!cached,
-    reload() {
-      setResult(undefined);
-      if (cache && projectId) cache.invalidate(projectId);
-      else setAttempt((value) => value + 1);
-    },
-  };
-}
+import { BrowserImagePreview, HtmlPreview } from '../ContentPreview';
+import { InteractionDialog } from '../InteractionDialog';
+import { Icon, IconButton } from '../primitives';
+import type { ProjectFileReference } from './links';
+import type { FilesReadCache } from './files-read-cache';
+import '../files-panel.css';
 
 function ReadError({ error, retry }: { error: string; retry: () => void }) {
   const { t } = useInterfaceLanguage();
@@ -181,7 +71,7 @@ function TextPreview({ file, attachment }: { file: FileContent; attachment?: Att
   return (
     <>
       <div className="file-preview-scroll" ref={scroller}>
-        {isHtmlFile(file.path) && <HtmlPreview html={file.text} initiallyOpen />}
+        {previewKind(file.path) === 'html' && <HtmlPreview html={file.text} initiallyOpen />}
         <div
           className="file-lines"
           role="group"
@@ -321,7 +211,7 @@ function FileTextContents({
   cacheScope,
 }: FileContentsProps) {
   const { t } = useInterfaceLanguage();
-  const { result, reload, fromCache } = useRead<FileContent>(
+  const { result, reload, fromCache } = useFileRead<FileContent>(
     apiBase && !path.startsWith('/') ? fileReadUrl(apiBase, 'file', path, showHidden) : undefined,
     fileBrowserUrl('file', path, showHidden, projectId),
     onScopeWarning,
@@ -388,11 +278,11 @@ function DocumentContents({
   cacheScope,
 }: FileContentsProps) {
   const { t } = useInterfaceLanguage();
-  const { result, reload } = useRead<DocumentPreview>(
+  const { result, reload } = useFileRead<DocumentPreview>(
     undefined,
     fileBrowserUrl('document', path, showHidden, projectId),
     onScopeWarning,
-    documentPreviewFormat(path) === 'word' ? cacheScope : undefined,
+    previewKind(path) === 'word' ? cacheScope : undefined,
     'preview',
     readDocument,
   );
@@ -423,13 +313,14 @@ function DocumentContents({
 }
 
 function FileContents(props: FileContentsProps) {
-  if (projectImageType(props.path))
+  const kind = previewKind(props.path);
+  if (kind === 'image')
     return (
       <div className="file-preview-scroll file-image">
         <BrowserImagePreview {...props} />
       </div>
     );
-  if (documentPreviewFormat(props.path)) return <DocumentContents {...props} />;
+  if (kind === 'word' || kind === 'pdf') return <DocumentContents {...props} />;
   return <FileTextContents {...props} />;
 }
 
@@ -495,7 +386,7 @@ function FilePreview({
   cacheScope?: FileCacheScope;
 }) {
   const { t } = useInterfaceLanguage();
-  const image = projectImageType(path);
+  const image = previewKind(path) === 'image';
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (narrow) back.current?.focus();
@@ -615,13 +506,13 @@ export const FilesPanel = memo(function FilesPanel({
     apiBase && projectId && !absolute
       ? projectFileUrl(projectId, directory, showHidden)
       : undefined;
-  const managed = useRead<ProjectFilePage>(managementUrl, undefined, undefined, cacheScope);
+  const managed = useFileRead<ProjectFilePage>(managementUrl, undefined, undefined, cacheScope);
   const fallback =
     !managementUrl ||
     (managed.result &&
       'error' in managed.result &&
       managed.result.code === 'FILE_MANAGEMENT_SCOPE');
-  const ordinary = useRead<FileEntry[]>(
+  const ordinary = useFileRead<FileEntry[]>(
     fallback && apiBase && !absolute && !showHidden
       ? fileReadUrl(apiBase, 'files', directory, false)
       : undefined,
@@ -937,7 +828,11 @@ export const FilesPanel = memo(function FilesPanel({
                   >
                     <Icon
                       name={
-                        entry.directory ? 'folder' : projectImageType(entry.path) ? 'image' : 'file'
+                        entry.directory
+                          ? 'folder'
+                          : previewKind(entry.path) === 'image'
+                            ? 'image'
+                            : 'file'
                       }
                       size={16}
                     />

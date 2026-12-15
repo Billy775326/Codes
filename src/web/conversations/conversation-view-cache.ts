@@ -1,5 +1,5 @@
-import type { Message, Thread } from '../shared/types';
-import { historyLimit } from './history';
+import type { Message, Thread } from '../../shared/types';
+import { historyLimit } from '../history';
 
 export type ConversationView = Pick<Thread, 'id' | 'projectId' | 'title' | 'messages' | 'turns'>;
 

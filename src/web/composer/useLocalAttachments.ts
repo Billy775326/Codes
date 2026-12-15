@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type ChangeEvent } from 'react';
-import { imageLimits, imageTypes, projectImageType } from '../shared/images';
-import { projectFileLimits, type ProjectFileReferenceAttachment } from '../shared/project-files';
-import { limits, type ImageAttachment, type UploadedFileAttachment } from '../shared/types';
-import { ApiError, request } from './api';
-import { projectFileUrl } from './file-browser';
+import { documentPreviewFormat } from '../../shared/document-previews';
+import { imageLimits, imageTypes, projectImageType } from '../../shared/images';
+import { projectFileLimits, type ProjectFileReferenceAttachment } from '../../shared/project-files';
+import { limits, type ImageAttachment, type UploadedFileAttachment } from '../../shared/types';
+import { ApiError, request } from '../api';
+import { projectFileUrl } from '../files/file-browser';
 
 type LocalAttachment = ImageAttachment | ProjectFileReferenceAttachment | UploadedFileAttachment;
 
-const documentName = /\.(pdf|doc[xm]?|xls[xm]?|ppt[xm]?|rtf|od[stp]|epub)$/i;
+const otherDocumentName = /\.(docm|xls[xm]?|ppt[xm]?|rtf|od[stp]|epub)$/i;
 const documentType =
   /^(application\/(pdf|msword|rtf|epub\+zip|vnd\.(ms-|openxmlformats-officedocument\.|oasis\.opendocument\.))|text\/rtf$)/i;
 
@@ -37,7 +38,8 @@ async function uploadLocalFile(
     file.size <= limits.uploadedFile &&
     !imageType &&
     !file.type.startsWith('image/') &&
-    !documentName.test(file.name) &&
+    !documentPreviewFormat(file.name) &&
+    !otherDocumentName.test(file.name) &&
     !documentType.test(file.type)
   ) {
     try {

@@ -1,10 +1,10 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Message } from '../shared/types';
-import type { ProjectFileReference } from './remarkProjectFileLinks';
+import type { ProjectFileReference } from './files/links';
 import { useInterfaceLanguage } from './interface-language';
 import { ImageAttachmentView } from './ImageAttachments';
 import { MessageMarkdown } from './ContentPreview';
-import { ChangeSummary } from './ChangeSummary';
+import { ChangeSummary } from './changes/ChangeSummary';
 import { MessageTime } from './MessageTime';
 import { Icon, IconButton } from './primitives';
 import { isFailedActivity, isToolActivity } from './activity';

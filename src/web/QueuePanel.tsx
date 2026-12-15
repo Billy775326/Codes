@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { QueueState, QueueItem } from '../shared/types';
 import { message, post, request } from './api';
 import { Icon, IconButton } from './primitives';
-import { useComposerTextareaHeight } from './useComposerTextareaHeight';
+import { useComposerTextareaHeight } from './composer/useComposerTextareaHeight';
 import './workflow.css';
 export function QueuePanel({
   threadId,

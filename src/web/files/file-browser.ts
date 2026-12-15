@@ -1,5 +1,3 @@
-export const isHtmlFile = (path: string) => /\.html?$/i.test(path);
-
 export function projectFileUrl(
   projectId: string,
   path: string,

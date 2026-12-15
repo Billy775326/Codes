@@ -1,8 +1,8 @@
-import { useInterfaceLanguage } from './interface-language';
+import { useInterfaceLanguage } from '../interface-language';
 import { useMemo, useState } from 'react';
-import type { Message } from '../shared/types';
-import { parseFileDiffs } from '../shared/diff';
-import { Icon } from './primitives';
+import type { Message } from '../../shared/types';
+import { parseFileDiffs } from '../../shared/diff';
+import { Icon } from '../primitives';
 
 export function ChangeSummary({
   item,

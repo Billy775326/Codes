@@ -1,5 +1,5 @@
-import { limits, type Envelope, type Snapshot } from '../shared/types';
-import { ApiError, request } from './api';
+import { limits, type Envelope, type Snapshot } from '../../shared/types';
+import { ApiError, request } from '../api';
 
 type Cursor = Snapshot['cursor'];
 
