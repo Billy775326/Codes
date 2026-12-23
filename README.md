@@ -13,6 +13,13 @@ A self-hosted web UI for Codex CLI on Linux. Resume and manage Codex conversatio
 
 Codes is an independent, single-owner development preview. Codex App Server runs on your Linux host under your existing Codex account. The browser handles conversation navigation, file browsing, and review. Closing a tab leaves active work running on the host.
 
+| Your goal                            | Start here                                                                                                                                       |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Run Codes on a Linux host            | [Install a release](#install-codes) or [upgrade an existing installation](docs/operations.md#install-or-upgrade-a-release).                      |
+| Try the interface without an account | [Build from source](#run-from-source), then [start the simulator](#try-the-workspace-without-a-codex-login).                                     |
+| Continue a conversation              | [Choose its working directory](docs/conversations.md#working-directories) and [send a follow-up or queue a task](docs/conversation-workflow.md). |
+| Review a finished task               | [Inspect the work history and edited files](docs/conversation-details.md#read-a-turns-work-history).                                             |
+
 <a id="requirements"></a>
 <a id="one-command-install"></a>
 

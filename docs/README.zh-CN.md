@@ -4,6 +4,13 @@ Codes 是面向单用户的 Linux 自托管 Codex 网页工作台。可以在浏
 
 [English quick start](../README.md#quick-start) · [完整文档索引](README.md) · [参与开发](zh-CN/contributing.md)
 
+| 目标                | 操作入口                                                                                                              |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| 在 Linux 主机上运行 | [安装正式版](#安装-codes)或[升级已有安装](operations.md#install-or-upgrade-a-release)。                               |
+| 先体验界面          | [从源码构建](#从源码运行)后，[启动模拟工作区](../README.md#try-the-workspace-without-a-codex-login)，无需登录 Codex。 |
+| 继续已有会话        | [确认工作目录](conversations.md#working-directories)，再[追加指令或安排下一轮任务](conversation-workflow.md)。        |
+| 核对执行结果        | [查看工作记录与文件变更](conversation-details.md#read-a-turns-work-history)。                                         |
+
 <a id="安装并启动"></a>
 
 ## 快速开始
