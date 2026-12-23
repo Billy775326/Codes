@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-23
+
 ### Added
 
 - Preview ZIP directory entries, GIF and BMP images, large text excerpts, and binary file headers. Download originals from the Files sidebar.
