@@ -574,6 +574,56 @@ test('Word links open read-only sidebar previews inside and outside the active p
   await expect(page).toHaveURL(url);
 });
 
+test('follow-ups and new progress stay below earlier replies in the same turn', async ({
+  page,
+}) => {
+  const { base, commands } = await fixture(page, 2);
+  const thread = base.thread;
+  const turnId = thread.turnId!;
+  const final = thread.messages.pop()!;
+  const edits = thread.messages.pop()!;
+  thread.state = 'running';
+  thread.turns = [{ id: turnId, status: 'inProgress', startedAtMs: Date.now() - 5000 }];
+  thread.messages = [
+    thread.messages[0]!,
+    { ...final, id: 'early', text: 'Earlier recommendation' },
+    { id: 'steer', turnId, kind: 'user', text: 'Use a different layout' },
+    commands[0]!,
+    {
+      id: 'question',
+      turnId,
+      kind: 'question',
+      text: 'Which layout?',
+      answeredQuestions: [{ question: 'Which layout?', answer: 'Compact view' }],
+    },
+    commands[1]!,
+    {
+      id: 'latest',
+      turnId,
+      kind: 'assistant',
+      phase: 'commentary',
+      text: 'Testing the compact view',
+    },
+  ];
+  await reconnectUpdates(page);
+  const turn = page.locator('.turn').last();
+  await expect(turn.getByText('Testing the compact view', { exact: true })).toBeVisible();
+  await expect(turn).toHaveText(
+    /Earlier recommendation.*Use a different layout.*Which layout\?.*Testing the compact view/s,
+  );
+  await expect(turn.locator('.activity-group')).toHaveCount(2);
+  await expect(turn.getByRole('group', { name: 'Reply actions' })).toHaveCount(0);
+  thread.state = 'completed';
+  thread.turns = [{ id: turnId, status: 'completed', durationMs: 8000 }];
+  thread.messages.push(edits, final);
+  await reconnectUpdates(page);
+  await expect(turn).toHaveText(
+    /Earlier recommendation.*Use a different layout.*Which layout\?.*Final response stays visible/s,
+  );
+  await expect(turn.getByRole('region', { name: 'Edited files' })).toHaveCount(1);
+  await expect(turn.getByRole('group', { name: 'Reply actions' })).toHaveCount(1);
+});
+
 test('work sections around a question expand independently with commands collapsed', async ({
   page,
 }) => {

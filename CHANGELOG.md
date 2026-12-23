@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Keep follow-ups, questions and progress in order when work continues after an earlier reply in the same turn.
 - Open Codex sandbox links, local file URLs and relative file links in the Files sidebar without reloading the conversation or clearing its draft.
 - Prevent repeated sidebar and queue updates when checking the result of a task after a lost acknowledgement. Ignore late history results once another task has taken over.
 - Open relative Markdown links in Codex replies in the file preview without leaving the conversation.

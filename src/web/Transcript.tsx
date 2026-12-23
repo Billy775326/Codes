@@ -100,7 +100,7 @@ function Turn({
   showStandaloneTime: boolean;
 }) {
   const { t } = useInterfaceLanguage();
-  const [choices, setChoices] = useState<Record<number, boolean>>({});
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!turn.active || turn.info?.startedAtMs === undefined) return;
@@ -116,25 +116,19 @@ function Turn({
     : elapsed
       ? t('Worked for {elapsed}', { elapsed })
       : t('Work history');
-  const last = turn.replies.at(-1);
-  const segments: Message[][] = [];
-  for (const item of turn.work) {
-    const previous = segments.at(-1);
-    if (item.kind !== 'question' && previous && previous[0]?.kind !== 'question')
-      previous.push(item);
-    else segments.push([item]);
-  }
+  const last = turn.lastReply;
   const disclosure = (items: Message[], index: number) => {
-    const open = choices[index] ?? turn.active;
+    const key = items[0]!.id;
+    const open = choices[key] ?? turn.active;
     const tools = items.filter(isToolActivity);
     const counts = commandCounts(tools);
     return (
-      <section className="work-history" key={index}>
+      <section className="work-history" key={key}>
         <button
           className="work-history-toggle"
           aria-expanded={open}
           aria-controls={`work-${turn.id}-${index}`}
-          onClick={() => setChoices((previous) => ({ ...previous, [index]: !open }))}
+          onClick={() => setChoices((previous) => ({ ...previous, [key]: !open }))}
         >
           <span>{label}</span>
           <Icon name="chevron" size={12} />
@@ -182,32 +176,33 @@ function Turn({
   };
   return (
     <section className="turn" data-turn-id={turn.id}>
-      {turn.users.map((item, index) => (
-        <Fragment key={item.id}>
-          {render(item, false, undefined, index === 0 ? turn.info?.startedAtMs : undefined)}
-        </Fragment>
-      ))}
-      {!segments.length && elapsed !== undefined && (
-        <div className="work-history work-history-label">{label}</div>
-      )}
-      {segments.map((items, index) =>
-        items[0]?.kind === 'question' ? (
-          <Fragment key={items[0].id}>{render(items[0], false)}</Fragment>
-        ) : (
-          disclosure(items, index)
-        ),
-      )}
-      {turn.replies.map((item) => (
-        <Fragment key={item.id}>
-          {render(
-            item,
-            item === last && !turn.active,
-            item === last ? turn.changes : undefined,
-            item === last ? turn.info?.completedAtMs : undefined,
-            item === last ? completion : undefined,
-          )}
-        </Fragment>
-      ))}
+      {turn.segments.map((segment, index) => {
+        if (segment.kind === 'work') return disclosure(segment.items, index);
+        const { item } = segment;
+        const isLast = item === last;
+        const timestamp =
+          item === turn.users[0]
+            ? turn.info?.startedAtMs
+            : isLast
+              ? turn.info?.completedAtMs
+              : undefined;
+        return (
+          <Fragment key={item.id}>
+            {item === last &&
+              elapsed !== undefined &&
+              !turn.segments.some((part) => part.kind === 'work') && (
+                <div className="work-history work-history-label">{label}</div>
+              )}
+            {render(
+              item,
+              isLast && !turn.active,
+              isLast ? turn.changes : undefined,
+              timestamp,
+              isLast ? completion : undefined,
+            )}
+          </Fragment>
+        );
+      })}
       {!last && turn.changes && render(turn.changes, false)}
       {!last && showStandaloneTime && turn.info?.completedAtMs !== undefined && (
         <div className="message-footer">
@@ -272,7 +267,7 @@ export function Transcript({
     return result;
   }, [entries, pending, steering]);
   const currentTurn = result?.turn && entries.find((turn) => turn.id === result.turn?.id);
-  const currentInReply = !!(currentTurn?.replies.length && result?.turn?.usage);
+  const currentInReply = !!(currentTurn?.lastReply && result?.turn?.usage);
   return (
     <>
       <TurnPromptBar
@@ -304,7 +299,7 @@ export function Transcript({
           status={result.status}
           turn={result.turn}
           current
-          showTime={!currentTurn?.replies.length}
+          showTime={!currentTurn?.lastReply}
         />
       )}
     </>

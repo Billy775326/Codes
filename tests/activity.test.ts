@@ -7,7 +7,7 @@ const message = (
   turnId = 'first',
   status = 'completed',
 ): Message => ({ id, kind, turnId, status, text: id });
-it('folds the whole native turn including intermediate prose and separated tools, leaving the answer and edits outside', () => {
+it('groups consecutive work between messages and leaves the answer and edits outside', () => {
   const input = [
     message('u', 'user'),
     message('progress', 'assistant'),
@@ -26,7 +26,11 @@ it('folds the whole native turn including intermediate prose and separated tools
   const turns = groupTurns(input);
   expect(turns.map((turn) => turn.id)).toEqual(['first', 'second']);
   expect(turns[0]!.users.map((item) => item.id)).toEqual(['u', 'steer']);
-  expect(turns[0]!.work.map((item) => item.id)).toEqual(['progress', 'a', 'more', 'integration']);
+  expect(
+    turns[0]!.segments.map((part) =>
+      part.kind === 'message' ? part.item.id : part.items.map((m) => m.id),
+    ),
+  ).toEqual(['u', ['progress', 'a', 'more', 'integration'], 'steer', 'final']);
   expect(turns[0]!.replies.map((item) => item.id)).toEqual(['final']);
   expect(turns[0]!.changes?.files).toHaveLength(1);
   expect(input).toHaveLength(10);
@@ -36,7 +40,13 @@ it('honors native phases and keeps commentary in work even when no final answer 
   const partial = { ...message('partial', 'assistant'), phase: 'partial_answer' as const };
   const final = { ...message('final', 'assistant'), phase: 'final_answer' as const };
   expect(groupTurns([commentary])[0]!.replies).toEqual([]);
-  expect(groupTurns([final, commentary])[0]!.replies).toEqual([final]);
+  const continued = groupTurns([final, commentary])[0]!;
+  expect(continued.replies).toEqual([final]);
+  expect(continued.lastReply).toBeUndefined();
+  expect(continued.segments).toEqual([
+    { kind: 'message', item: final },
+    { kind: 'work', items: [commentary] },
+  ]);
   expect(groupTurns([commentary, partial, final])[0]!.replies).toEqual([partial, final]);
   expect(groupTurns([message('unknown', 'assistant')], [], ['first'])[0]!.replies).toEqual([]);
   expect(groupTurns([final], [], ['first'])[0]!.replies).toEqual([final]);
@@ -91,6 +101,6 @@ it('keeps the native code review result visible outside its work history', () =>
   const start = { ...message('start', 'notice'), phase: 'commentary' as const };
   const result = { ...message('result', 'notice'), phase: 'final_answer' as const };
   const turn = groupTurns([start, message('command', 'command'), result])[0]!;
-  expect(turn.work.map((item) => item.id)).toEqual(['start', 'command']);
+  expect(turn.segments[0]).toEqual({ kind: 'work', items: [start, message('command', 'command')] });
   expect(turn.replies).toEqual([result]);
 });

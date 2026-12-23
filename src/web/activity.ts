@@ -3,16 +3,16 @@ import { interfaceLanguages, type Translate } from './interface-language';
 
 export interface TurnActivity {
   id: string;
-  prompt?: Message;
   users: Message[];
-  work: Message[];
+  segments: ({ kind: 'work'; items: Message[] } | { kind: 'message'; item: Message })[];
+  lastReply?: Message;
   replies: Message[];
   changes?: Message;
   info?: TurnInfo;
   active: boolean;
 }
 
-/** Native turn identity owns one disclosure, even when prose separates tool calls. */
+/** Keep native item order even when a turn continues after a reply. */
 export function groupTurns(
   messages: readonly Message[],
   turns: readonly TurnInfo[] = [],
@@ -45,15 +45,27 @@ export function groupTurns(
       (item) => item.kind === 'change' && item.files?.length && !isFailedActivity(item),
     );
     const files = changes.flatMap((item) => item.files ?? []);
+    const edits = new Set(changes);
+    const segments: TurnActivity['segments'] = [];
+    for (const item of items) {
+      if (edits.has(item)) continue;
+      if (item.kind === 'user' || item.kind === 'question' || replyIds.has(item.id)) {
+        segments.push({ kind: 'message', item });
+      } else {
+        const previous = segments.at(-1);
+        if (previous?.kind === 'work') previous.items.push(item);
+        else segments.push({ kind: 'work', items: [item] });
+      }
+    }
+    // A follow-up can leave an earlier final_answer in the middle of a turn.
+    const tail = segments.at(-1);
     return {
       id,
       active,
       info: turns.find((turn) => turn.id === id),
-      prompt: items[0]?.kind === 'user' ? items[0] : undefined,
       users: items.filter((item) => item.kind === 'user'),
-      work: items.filter(
-        (item) => item.kind !== 'user' && !replyIds.has(item.id) && !changes.includes(item),
-      ),
+      segments,
+      lastReply: tail?.kind === 'message' && replyIds.has(tail.item.id) ? tail.item : undefined,
       replies,
       changes: files.length
         ? {

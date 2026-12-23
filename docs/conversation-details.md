@@ -39,7 +39,7 @@ HTML files and local visualization links open directly in the HTML preview. Use 
 
 ## Read a turn's work history
 
-Completed turns group commentary and tool activity in a work-history disclosure. Successful and failed tool activity stays collapsed by default. The summary shows failure counts. Questions, pending approvals, final replies, and edited-files cards stay directly accessible.
+Follow-ups, questions and replies appear in the order Codex recorded them. Each stretch of work between messages expands while the turn runs and collapses on completion unless you changed its visibility. Successful and failed tool activity stays collapsed by default. The summary shows failure counts. Questions, pending approvals, final replies, and edited-files cards stay directly accessible.
 
 The reply action row can show completion state, time, native token totals, and average output tokens per second when usage is available. That average uses elapsed time, including tools and waiting. The pinned **Turn message** fits on one line. Expand it to read the prompt below the bar, or jump to the original message using the adjacent button.
 
