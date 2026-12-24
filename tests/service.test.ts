@@ -1488,6 +1488,86 @@ it('reads legacy full turn pages in both directions without item pagination or e
   expect(caughtUp.turns.at(-1)?.id).toBe(latest.turns.at(-1)?.id);
   expect(spy.mock.calls.some(([method]) => method === 'thread/items/list')).toBe(false);
 });
+it.each(['frame', 'messages'])(
+  'uses a bounded legacy summary after a %s limit and retains both cursors',
+  async (limit) => {
+    const { service, thread } = await fixture();
+    const call = service.driver.call.bind(service.driver);
+    const requests: any[] = [];
+    vi.spyOn(service.driver, 'call').mockImplementation(async (method, params, timeout) => {
+      if (method === 'thread/turns/list') {
+        requests.push(params);
+        const p = params as { itemsView: string };
+        if (p.itemsView === 'full' && limit === 'frame')
+          throw new AppError('HISTORY_LIMIT', 'oversized', 413);
+        return {
+          data: [
+            {
+              id: 'large',
+              status: 'interrupted',
+              itemsView: p.itemsView,
+              items:
+                p.itemsView === 'full'
+                  ? Array.from({ length: 241 }, (_, i) => ({
+                      id: 'message-' + i,
+                      type: 'agentMessage',
+                      text: 'entry',
+                    }))
+                  : [
+                      { id: 'prompt', type: 'userMessage', text: 'Original request' },
+                      { id: 'response', type: 'agentMessage', text: 'Partial progress' },
+                    ],
+            },
+          ],
+          nextCursor: 'next',
+          backwardsCursor: 'back',
+        };
+      }
+      if (method === 'thread/items/list') throw new Error('Legacy summary has no item pagination');
+      const result = await call(method, params, timeout);
+      if (method === 'thread/read') result.thread.historyMode = 'legacy';
+      return result;
+    });
+    const cursor = Buffer.from(
+      JSON.stringify({ id: thread.id, cursor: 'start', direction: 'newer' }),
+    ).toString('base64url');
+    const page = await service.history(thread.id, cursor);
+    expect(requests).toEqual(
+      ['full', 'summary'].map((itemsView) => ({
+        threadId: thread.id,
+        limit: 1,
+        sortDirection: 'asc',
+        cursor: 'start',
+        itemsView,
+      })),
+    );
+    expect(page.messages.map((m) => m.kind)).toEqual(['notice', 'user', 'assistant']);
+    expect(page.messages[0]?.status).toBe('historySummary');
+    expect(page.messages.at(-1)?.text).toBe('Partial progress');
+    expect(page.turns[0]?.status).toBe('interrupted');
+    expect(JSON.parse(Buffer.from(page.olderCursor!, 'base64url').toString()).cursor).toBe('back');
+    expect(JSON.parse(Buffer.from(page.newerCursor!, 'base64url').toString()).cursor).toBe('next');
+  },
+);
+it('stops after a single oversized native summary', async () => {
+  const { service, thread } = await fixture();
+  const call = service.driver.call.bind(service.driver);
+  const views: string[] = [];
+  vi.spyOn(service.driver, 'call').mockImplementation(async (method, params, timeout) => {
+    if (method === 'thread/turns/list') {
+      views.push((params as { itemsView: string }).itemsView);
+      throw new AppError('HISTORY_LIMIT', 'oversized', 413);
+    }
+    const result = await call(method, params, timeout);
+    if (method === 'thread/read') result.thread.historyMode = 'legacy';
+    return result;
+  });
+  await expect(service.history(thread.id)).rejects.toMatchObject({
+    code: 'HISTORY_LIMIT',
+    status: 413,
+  });
+  expect(views).toEqual(['full', 'summary']);
+});
 it('retains the display budget for oversized legacy turns instead of silently dropping items', async () => {
   const { service, thread } = await fixture();
   const call = service.driver.call.bind(service.driver);

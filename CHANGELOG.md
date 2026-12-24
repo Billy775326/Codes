@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Open older conversations with oversized turns using a labeled Codex summary. Keep earlier and later turns accessible.
+
 ## [0.2.3] - 2026-12-23
 
 ### Added

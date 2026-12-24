@@ -88,6 +88,17 @@ export const MessageView = memo(function MessageView({
       </details>
     );
   }
+  if (item.kind === 'notice' && item.status === 'historySummary')
+    return (
+      <p
+        role="note"
+        className="message notice"
+        data-message-id={item.id}
+        data-turn-id={item.turnId}
+      >
+        {t(item.text)}
+      </p>
+    );
   if (item.kind === 'compaction')
     return (
       <p className="message compaction" data-message-id={item.id} data-turn-id={item.turnId}>

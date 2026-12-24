@@ -47,6 +47,8 @@ The reply action row can show completion state, time, native token totals, and a
 
 Scroll up to load earlier history and down to return to newer pages. Use **Back to latest** to jump to the live end. The reading position stays anchored as pages change, and recent replies continue to arrive while you read older turns. Returning to a conversation in the same tab restores the last reading position when its turn is still available.
 
+If an older conversation contains a turn too large to display in full, Codes labels the native summary for that turn. Some messages and tool details may be omitted from this view. The original history stays intact, and you can still load adjacent turns.
+
 Codes keeps a bounded history window. Evicted sections are accessible using native cursors. Closing a preview or switching conversations cancels stale reads. Retry a failed history page explicitly when the interface offers it. [Resource budgets](architecture.md#rendering-and-resource-limits)
 
 ## Context compaction

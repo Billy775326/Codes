@@ -579,6 +579,8 @@ export const simplifiedChinese: Readonly<Record<string, string>> = {
   Done: '完成',
   'Draft settings apply now, but this browser could not save them.':
     '草稿设置已生效，但当前浏览器无法保存。',
+  'This turn is too large to display in full. Showing the Codex summary.':
+    '本轮内容过大，当前显示 Codex 提供的摘要。',
   'Earlier messages': '较早的消息',
   'Turn message': '本轮消息',
   'Go to original message': '定位原消息',

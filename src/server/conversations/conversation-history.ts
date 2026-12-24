@@ -10,6 +10,7 @@ import { nativeMessage as item, nativeTurn } from '../transcript.js';
 
 const nativeHistoryItemPageSize = 1;
 const nativeHistoryItemLimit = 2000;
+const summaryNotice = 'This turn is too large to display in full. Showing the Codex summary.';
 
 export async function readConversationHistory(
   driver: Driver,
@@ -57,7 +58,7 @@ export async function readConversationHistory(
       'The conversation no longer belongs to this project.',
       403,
     );
-  const hydrate = async (turns: NativeTurn[]): Promise<Message[] | undefined> => {
+  const hydrate = async (turns: NativeTurn[], summary: boolean): Promise<Message[] | undefined> => {
     const messages: Message[] = [];
     let messageBytes = 0;
     const append = (entry: unknown, turn: NativeTurn) => {
@@ -84,7 +85,23 @@ export async function readConversationHistory(
       return true;
     };
     for (const turn of turns) {
-      if (turn.itemsView === 'full') {
+      if (summary) {
+        if (turn.itemsView !== 'summary' || !Array.isArray(turn.items))
+          throw new AppError(
+            'HISTORY_LIMIT',
+            'The CLI could not provide a bounded turn summary.',
+            413,
+          );
+        messages.push({
+          id: 'history-summary:' + turn.id,
+          turnId: turn.id,
+          kind: 'notice',
+          status: 'historySummary',
+          text: summaryNotice,
+        });
+        messageBytes += Buffer.byteLength(summaryNotice);
+      }
+      if (summary || turn.itemsView === 'full') {
         if (!Array.isArray(turn.items))
           throw new AppError('PROTOCOL_ERROR', 'Invalid full turn history.', 502);
         for (const value of turn.items) if (!append({ item: value }, turn)) return;
@@ -125,6 +142,7 @@ export async function readConversationHistory(
   // Start with one turn so old transcripts cannot create an eager multi-turn payload.
   const legacy = thread.historyMode === 'legacy' || !driver.supports('itemHistory');
   let pageLimit: number = legacy ? 1 : limits.page;
+  let summary = false;
   for (;;) {
     let response;
     try {
@@ -133,9 +151,21 @@ export async function readConversationHistory(
         cursor,
         limit: pageLimit,
         sortDirection: direction === 'newer' ? 'asc' : 'desc',
-        itemsView: legacy ? 'full' : 'notLoaded',
+        itemsView: summary ? 'summary' : legacy ? 'full' : 'notLoaded',
       });
     } catch (error) {
+      // A legacy turn can contain inline images larger than the entire RPC budget.
+      // Retry only the read, preserving its cursor, direction and original deadline.
+      if (
+        legacy &&
+        !summary &&
+        error instanceof AppError &&
+        error.code === 'HISTORY_LIMIT' &&
+        error.status === 413
+      ) {
+        summary = true;
+        continue;
+      }
       // Some native threads materialize on their first turn.
       if (!continuation && unmaterializedThread(error))
         return {
@@ -151,7 +181,9 @@ export async function readConversationHistory(
     }
     const page = turnPage(response);
     const turns = direction === 'newer' ? page.turns : page.turns.slice().reverse();
-    const messages = await hydrate(turns);
+    if (summary && turns.length !== 1)
+      throw new AppError('PROTOCOL_ERROR', 'Expected one turn in the history summary.', 502);
+    const messages = await hydrate(turns, summary);
     if (messages) {
       const latest = turns.at(-1);
       const current = nativeThreadState(thread.status);
@@ -182,6 +214,10 @@ export async function readConversationHistory(
           .filter((turn) => turn.status === 'failed' || turn.status === 'interrupted')
           .map((turn) => turn.id),
       };
+    }
+    if (legacy && !summary && turns.length === 1) {
+      summary = true;
+      continue;
     }
     if (pageLimit === 1 || turns.length <= 1)
       throw new AppError(

@@ -1028,3 +1028,29 @@ test.describe('native message timestamps', () => {
     await expect(page.getByText('Final response stays visible.', { exact: true })).toBeVisible();
   });
 });
+
+test('shows the partial history notice without expanding work or replacing the reply', async ({
+  page,
+}) => {
+  const { base } = await fixture(page, 0);
+  const turnId = base.thread.turnId!;
+  base.thread.messages.unshift({
+    kind: 'notice',
+    turnId,
+    id: 'history-summary:' + turnId,
+    status: 'historySummary',
+    text: 'This turn is too large to display in full. Showing the Codex summary.',
+  });
+  await page.reload();
+  await expect(
+    page.getByRole('note').filter({ hasText: 'Showing the Codex summary.' }),
+  ).toBeVisible();
+  await expect(page.getByText('Final response stays visible.', { exact: true })).toBeVisible();
+  await page.evaluate(() =>
+    localStorage.setItem('codes.preferences', JSON.stringify({ language: 'zh-CN' })),
+  );
+  await page.reload();
+  await expect(
+    page.getByRole('note').filter({ hasText: '当前显示 Codex 提供的摘要' }),
+  ).toBeVisible();
+});

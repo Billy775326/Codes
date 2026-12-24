@@ -49,7 +49,12 @@ export function groupTurns(
     const segments: TurnActivity['segments'] = [];
     for (const item of items) {
       if (edits.has(item)) continue;
-      if (item.kind === 'user' || item.kind === 'question' || replyIds.has(item.id)) {
+      if (
+        item.kind === 'user' ||
+        item.kind === 'question' ||
+        (item.kind === 'notice' && item.status === 'historySummary') ||
+        replyIds.has(item.id)
+      ) {
         segments.push({ kind: 'message', item });
       } else {
         const previous = segments.at(-1);
