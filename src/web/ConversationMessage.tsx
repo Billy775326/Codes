@@ -1,3 +1,4 @@
+import { TurnDetailsDialog } from './conversations/TurnDetailsDialog';
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Message } from '../shared/types';
 import type { ProjectFileReference } from './files/links';
@@ -10,6 +11,7 @@ import { Icon, IconButton } from './primitives';
 import { isFailedActivity, isToolActivity } from './activity';
 
 export const MessageView = memo(function MessageView({
+  threadId,
   projectId,
   projectPath,
   item,
@@ -33,6 +35,7 @@ export const MessageView = memo(function MessageView({
   onFork?: (item: Message) => void;
   disabled?: boolean;
   onReview?: (item: Message, path?: string) => void;
+  threadId?: string;
   projectId: string;
   projectPath?: string;
   item: Message;
@@ -90,14 +93,32 @@ export const MessageView = memo(function MessageView({
   }
   if (item.kind === 'notice' && item.status === 'historySummary')
     return (
-      <p
+      <div
         role="note"
-        className="message notice"
+        className="message notice turn-summary"
         data-message-id={item.id}
         data-turn-id={item.turnId}
       >
-        {t(item.text)}
-      </p>
+        <span>{t(item.text)}</span>
+        {threadId && item.detailCursor !== undefined && (
+          <>
+            <button onClick={() => setExpanded(true)}>{t('View turn details')}</button>
+            {expanded && (
+              <TurnDetailsDialog
+                key={threadId + item.id}
+                threadId={threadId}
+                turnId={item.turnId}
+                source={item.detailCursor}
+                projectPath={projectPath}
+                resolveFile={resolveFile}
+                onOpenFile={onOpenFile}
+                onOpenImage={onOpenImage}
+                close={() => setExpanded(false)}
+              />
+            )}
+          </>
+        )}
+      </div>
     );
   if (item.kind === 'compaction')
     return (

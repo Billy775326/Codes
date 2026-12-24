@@ -201,6 +201,28 @@ export async function conversationRoutes(
         () => diagnostics.verbose(),
       );
     }
+    if (segments[3] === 'history-details' && method === 'GET') {
+      const turn = z.string().min(1).max(200).parse(url.searchParams.get('turn'));
+      const source = z
+        .string()
+        .max(4096)
+        .parse(url.searchParams.get('source') ?? '');
+      const page = z
+        .string()
+        .max(200)
+        .optional()
+        .parse(url.searchParams.get('page') ?? undefined);
+      return traceRead(
+        response,
+        'history',
+        id,
+        () =>
+          untilClosed(response, async (signal) => {
+            return json(response, await service.historyDetails(id, turn, source, page, signal));
+          }),
+        () => diagnostics.verbose(),
+      );
+    }
     if (segments[3] === 'history' && method === 'GET') {
       return traceRead(
         response,

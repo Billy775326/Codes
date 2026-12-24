@@ -194,7 +194,7 @@ it('shrinks dense history pages without skipping or duplicating older turns', as
   expect(loaded.state).toBe('completed');
   expect(loaded.messages.length).toBeGreaterThan(0);
 });
-it('keeps an explicit limit for a single oversized turn', async () => {
+it('keeps a labeled summary for a single dense paginated turn', async () => {
   const { service, project } = await fixture();
   const seeded = await service.driver.call('test/seed', {
     cwd: project.path,
@@ -202,10 +202,10 @@ it('keeps an explicit limit for a single oversized turn', async () => {
     extraCommandsPerTurn: 250,
   });
   await service.list(project.id);
-  await expect(service.history(seeded.thread.id)).rejects.toMatchObject({
-    code: 'HISTORY_LIMIT',
-    status: 413,
-  });
+  const page = await service.history(seeded.thread.id);
+  expect(page.messages).toHaveLength(1);
+  expect(page.messages[0]).toMatchObject({ status: 'historySummary', turnId: page.turns[0]!.id });
+  expect(page.turns).toHaveLength(1);
 });
 it('does not regress a proven terminal result when its acknowledgement times out later', async () => {
   const { service, thread } = await fixture(1400);
@@ -1549,7 +1549,7 @@ it.each(['frame', 'messages'])(
     expect(JSON.parse(Buffer.from(page.newerCursor!, 'base64url').toString()).cursor).toBe('next');
   },
 );
-it('stops after a single oversized native summary', async () => {
+it('stops if even the native metadata frame is oversized', async () => {
   const { service, thread } = await fixture();
   const call = service.driver.call.bind(service.driver);
   const views: string[] = [];
@@ -1566,7 +1566,7 @@ it('stops after a single oversized native summary', async () => {
     code: 'HISTORY_LIMIT',
     status: 413,
   });
-  expect(views).toEqual(['full', 'summary']);
+  expect(views).toEqual(['full', 'summary', 'notLoaded']);
 });
 it('retains the display budget for oversized legacy turns instead of silently dropping items', async () => {
   const { service, thread } = await fixture();
@@ -1895,4 +1895,121 @@ it('holds a signed-out queue entry in place and resumes only after an explicit r
   } finally {
     account.mockRestore();
   }
+});
+
+it('uses metadata after an oversized summary and keeps the same native history position', async () => {
+  const { service, thread } = await fixture();
+  const call = service.driver.call.bind(service.driver);
+  const requests: unknown[] = [];
+  vi.spyOn(service.driver, 'call').mockImplementation(async (method, params, timeout) => {
+    if (method === 'thread/turns/list') {
+      requests.push(params);
+      if ((params as { itemsView: string }).itemsView !== 'notLoaded')
+        throw new AppError('HISTORY_LIMIT', 'limit', 413);
+      return {
+        data: [{ id: 'big', itemsView: 'notLoaded', status: 'completed' }],
+        nextCursor: 'older',
+        backwardsCursor: 'newer',
+      };
+    }
+    const data = await call(method, params, timeout);
+    if (method === 'thread/read') data.thread.historyMode = 'legacy';
+    return data;
+  });
+  const cursor = Buffer.from(
+    JSON.stringify({ id: thread.id, cursor: 'anchor', direction: 'older' }),
+  ).toString('base64url');
+  const result = await service.history(thread.id, cursor);
+  expect(requests).toEqual(
+    ['full', 'summary', 'notLoaded'].map((itemsView) => ({
+      threadId: thread.id,
+      limit: 1,
+      cursor: 'anchor',
+      sortDirection: 'desc',
+      itemsView,
+    })),
+  );
+  expect(result.messages).toEqual([
+    expect.objectContaining({
+      status: 'historySummary',
+      turnId: 'big',
+      text: 'This turn exceeds the display limit.',
+    }),
+  ]);
+  expect(result.state).toBe('completed');
+  expect(result.olderCursor).toBeTruthy();
+  expect(result.newerCursor).toBeTruthy();
+});
+
+it('uses native summaries before large frames and reads only the selected visible events', async () => {
+  const { service, thread, directory } = await fixture();
+  const path = join(directory, 'rollout-test-' + thread.id + '.jsonl');
+  const row = (type: string, payload: object) => JSON.stringify({ type, payload }) + '\n';
+  const event = (type: string, fields: object) => row('event_msg', { type, ...fields });
+  const header = row('session_meta', { id: thread.id, base_instructions: 'private' });
+  const start = (turn_id: string) => event('task_started', { turn_id });
+  await writeFile(
+    path,
+    header +
+      start('previous') +
+      event('user_message', { message: 'different turn' }) +
+      start('target') +
+      row('response_item', { type: 'reasoning', text: 'hidden data' }) +
+      event('user_message', { message: 'visible request' }) +
+      event('image_generation_end', {
+        result: 'b'.repeat(17 * 1024 * 1024),
+        saved_path: '/tmp/demo.png',
+      }) +
+      event('agent_message', { message: 'visible reply' }),
+  );
+  const call = service.driver.call.bind(service.driver);
+  const views: string[] = [];
+  vi.spyOn(service.driver, 'call').mockImplementation(async (method, params, timeout) => {
+    if (method === 'thread/turns/list') {
+      const { itemsView, cursor } = params as { itemsView: string; cursor?: string };
+      const id = cursor ? 'previous' : 'target';
+      views.push(itemsView);
+      return {
+        data: [
+          {
+            id,
+            itemsView,
+            status: 'completed',
+            items:
+              itemsView === 'notLoaded'
+                ? []
+                : [{ id: 'answer', type: 'agentMessage', text: 'answer' }],
+          },
+        ],
+        nextCursor: cursor ? null : 'before',
+      };
+    }
+    const result = await call(method, params, timeout);
+    if (method === 'thread/read') Object.assign(result.thread, { historyMode: 'legacy', path });
+    return result;
+  });
+  const page = await service.history(thread.id);
+  expect(views).toEqual(['summary']);
+  expect(page.messages[0]).toMatchObject({ status: 'historySummary', detailCursor: '' });
+  const details = await service.historyDetails(
+    thread.id,
+    'target',
+    '',
+    undefined,
+    new AbortController().signal,
+  );
+  expect(details).toEqual({
+    entries: [
+      { kind: 'user', text: 'visible request' },
+      { kind: 'image', path: '/tmp/demo.png' },
+      { kind: 'assistant', text: 'visible reply' },
+    ],
+    next: null,
+  });
+  await expect(
+    service.historyDetails(thread.id, 'previous', '', undefined, new AbortController().signal),
+  ).rejects.toMatchObject({ code: 'HISTORY_CHANGED' });
+  const previous = await service.history(thread.id, page.olderCursor!);
+  expect(previous.messages.map((m) => m.text)).toEqual(['answer']);
+  expect(views.slice(-2)).toEqual(['summary', 'full']);
 });

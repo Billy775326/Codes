@@ -1900,6 +1900,7 @@ function App() {
                       }
                       return (
                         <MessageView
+                          threadId={threadId}
                           onOpenImage={setPreviewedImage}
                           projectId={preview?.projectId ?? contextProjectId}
                           projectPath={transcriptProject?.path}

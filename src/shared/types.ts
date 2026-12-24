@@ -46,10 +46,21 @@ export interface CodexDefaults {
   fast: boolean;
   fastAvailable: boolean;
 }
+export type HistoryDetail =
+  | { kind: 'user' | 'assistant' | 'command'; text: string; truncated?: boolean }
+  | { kind: 'image'; path?: string }
+  | { kind: 'omitted' };
+export interface TurnDetails {
+  entries: HistoryDetail[];
+  next: string | null;
+}
+
 export interface Message {
   id: string;
   turnId: string;
   kind: 'user' | 'assistant' | 'command' | 'change' | 'notice' | 'tool' | 'compaction' | 'question';
+  /** Original native page for a read-only oversized turn. Empty means the latest page. */
+  detailCursor?: string;
   answeredQuestions?: { questionItemId?: string; question: string; answer: string }[];
   /** Nonblocking questions attached to a native agent message. */
   asyncQuestions?: Question[];

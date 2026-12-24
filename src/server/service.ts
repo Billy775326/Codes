@@ -1,6 +1,6 @@
 import { ConversationManagement } from './conversations/management.js';
 import { dispatchTurn } from './execution/dispatch.js';
-import { hasUnfinishedTurn, isNativeTurn, type NativeInput } from '../codex/turns.js';
+import { hasUnfinishedTurn, isNativeTurn, turnPage, type NativeInput } from '../codex/turns.js';
 import { persistTransition } from './execution/transition.js';
 import type { RecoveryHistory } from './execution/recovery.js';
 import { WorkspaceConfiguration } from './workspace-settings.js';
@@ -29,7 +29,9 @@ import { AsyncQuestions } from './interactions/async-questions.js';
 import { NativeInteractions, type ActionResolution } from './interactions/native-interactions.js';
 import { encodeQuestionReplies } from '../shared/question-replies.js';
 import { nativeMessage as item, nativeTurn } from './transcript.js';
-import { readConversationHistory } from './conversations/conversation-history.js';
+import { rolloutPath } from './conversations/rollout.js';
+import { turnDetails } from './conversations/turn-details.js';
+import { historyPosition, readConversationHistory } from './conversations/conversation-history.js';
 import { ConversationReads } from './conversations/conversation-reads.js';
 import {
   NativeConversationDirectory,
@@ -777,6 +779,45 @@ export class Service {
       signal ? 'history' : 'operation',
       signal,
       (readSignal) => this.readHistory(id, continuation, readSignal),
+    );
+  }
+  historyDetails(
+    id: string,
+    turnId: string,
+    source: string,
+    page: string | undefined,
+    signal: AbortSignal,
+  ) {
+    const { cursor, direction } = historyPosition(id, source);
+    return this.reads.run(
+      'details:' + JSON.stringify([id, turnId, source, page]),
+      'history',
+      signal,
+      async (shared) => {
+        const stop = AbortSignal.any([shared, AbortSignal.timeout(25000)]);
+        const { native } = await this.conversationOwner(id);
+        stop.throwIfAborted();
+        const path = rolloutPath(native.path, id);
+        if (!path) throw new AppError('HISTORY_UNAVAILABLE', 'Turn details are unavailable.', 404);
+        // Never accept a file path or a rolled-back turn solely on the browser's authority.
+        const current = turnPage(
+          await this.driver.call(
+            'thread/turns/list',
+            {
+              threadId: id,
+              cursor,
+              limit: 1,
+              sortDirection: direction === 'older' ? 'desc' : 'asc',
+              itemsView: 'notLoaded',
+            },
+            10000,
+          ),
+        );
+        stop.throwIfAborted();
+        if (current.turns.length !== 1 || current.turns[0]?.id !== turnId)
+          throw new AppError('HISTORY_CHANGED', 'History changed. Reopen the turn.', 409);
+        return turnDetails(path, id, turnId, page, stop);
+      },
     );
   }
   private async readHistory(

@@ -1,3 +1,4 @@
+import { legacyView, rolloutPath } from './rollout.js';
 import { unmaterializedThread, turnPage, type NativeTurn } from '../../codex/turns.js';
 import type { Driver } from '../../codex/driver.js';
 import { AppError, record } from '../../shared/errors.js';
@@ -11,6 +12,24 @@ import { nativeMessage as item, nativeTurn } from '../transcript.js';
 const nativeHistoryItemPageSize = 1;
 const nativeHistoryItemLimit = 2000;
 const summaryNotice = 'This turn is too large to display in full. Showing the Codex summary.';
+
+export function historyPosition(id: string, continuation: string | undefined) {
+  let cursor: string | undefined;
+  let direction: 'older' | 'newer' = 'older';
+  if (continuation) {
+    try {
+      const decoded = JSON.parse(Buffer.from(continuation, 'base64url').toString());
+      if (decoded.id !== id || typeof decoded.cursor !== 'string') throw new Error();
+      if (decoded.direction !== undefined && !['older', 'newer'].includes(decoded.direction))
+        throw new Error();
+      direction = decoded.direction ?? 'older';
+      cursor = decoded.cursor || undefined;
+    } catch {
+      throw new AppError('HISTORY_CURSOR', 'Invalid history cursor.');
+    }
+  }
+  return { cursor, direction };
+}
 
 export async function readConversationHistory(
   driver: Driver,
@@ -36,20 +55,7 @@ export async function readConversationHistory(
       readPhase(method, startedAt);
     }
   };
-  let cursor: string | undefined;
-  let direction: 'older' | 'newer' = 'older';
-  if (continuation) {
-    try {
-      const decoded = JSON.parse(Buffer.from(continuation, 'base64url').toString());
-      if (decoded.id !== id || typeof decoded.cursor !== 'string') throw new Error();
-      if (decoded.direction !== undefined && !['older', 'newer'].includes(decoded.direction))
-        throw new Error();
-      direction = decoded.direction ?? 'older';
-      cursor = decoded.cursor || undefined;
-    } catch {
-      throw new AppError('HISTORY_CURSOR', 'Invalid history cursor.');
-    }
-  }
+  const { cursor, direction } = historyPosition(id, continuation);
   const thread =
     native ?? (await call('thread/read', { threadId: id, includeTurns: false })).thread;
   if (!record(thread) || thread.id !== id || thread.cwd !== cwd)
@@ -58,6 +64,15 @@ export async function readConversationHistory(
       'The conversation no longer belongs to this project.',
       403,
     );
+  const path = rolloutPath(thread.path, id);
+  const notice = (turn: NativeTurn, summary: boolean): Message => ({
+    id: 'history-summary:' + turn.id,
+    turnId: turn.id,
+    kind: 'notice',
+    status: 'historySummary',
+    text: summary ? summaryNotice : 'This turn exceeds the display limit.',
+    ...(path ? { detailCursor: continuation ?? '' } : {}),
+  });
   const hydrate = async (turns: NativeTurn[], summary: boolean): Promise<Message[] | undefined> => {
     const messages: Message[] = [];
     let messageBytes = 0;
@@ -92,13 +107,7 @@ export async function readConversationHistory(
             'The CLI could not provide a bounded turn summary.',
             413,
           );
-        messages.push({
-          id: 'history-summary:' + turn.id,
-          turnId: turn.id,
-          kind: 'notice',
-          status: 'historySummary',
-          text: summaryNotice,
-        });
+        messages.push(notice(turn, true));
         messageBytes += Buffer.byteLength(summaryNotice);
       }
       if (summary || turn.itemsView === 'full') {
@@ -138,34 +147,64 @@ export async function readConversationHistory(
     }
     return messages;
   };
-  // Legacy stores expose turn pages with full items, but no item-pagination endpoint.
-  // Start with one turn so old transcripts cannot create an eager multi-turn payload.
   const legacy = thread.historyMode === 'legacy' || !driver.supports('itemHistory');
   let pageLimit: number = legacy ? 1 : limits.page;
-  let summary = false;
+  let view: 'items' | 'probe' | 'summary' | 'full' | 'metadata' = 'items';
+  const scanSignal = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+  ]);
+  if (legacy)
+    view = path ? await legacyView(path, id, scanSignal, cursor ? 'historical' : 'latest') : 'full';
+  let expectedId: string | undefined;
+  // A retry always keeps the native cursor, sort order and deadline. Only the accepted
+  // page supplies the next cursor. Never shrink past one turn or retry a metadata failure.
   for (;;) {
-    let response;
+    let page;
+    let messages: Message[] | undefined;
+    let turns: NativeTurn[];
     try {
-      response = await call('thread/turns/list', {
-        threadId: id,
-        cursor,
-        limit: pageLimit,
-        sortDirection: direction === 'newer' ? 'asc' : 'desc',
-        itemsView: summary ? 'summary' : legacy ? 'full' : 'notLoaded',
-      });
-    } catch (error) {
-      // A legacy turn can contain inline images larger than the entire RPC budget.
-      // Retry only the read, preserving its cursor, direction and original deadline.
-      if (
-        legacy &&
-        !summary &&
-        error instanceof AppError &&
-        error.code === 'HISTORY_LIMIT' &&
-        error.status === 413
-      ) {
-        summary = true;
-        continue;
+      page = turnPage(
+        await call('thread/turns/list', {
+          threadId: id,
+          cursor,
+          limit: pageLimit,
+          sortDirection: direction === 'newer' ? 'asc' : 'desc',
+          itemsView:
+            view === 'probe'
+              ? 'summary'
+              : view === 'summary' || view === 'full'
+                ? view
+                : 'notLoaded',
+        }),
+      );
+      turns = direction === 'newer' ? page.turns : page.turns.slice().reverse();
+      const first = turns[0];
+      if (expectedId && (turns.length !== 1 || first?.id !== expectedId))
+        throw new AppError('HISTORY_CHANGED', 'History changed. Reopen the turn.', 409);
+      if (first && pageLimit === 1) expectedId = first.id;
+      if (view === 'probe' && first && path) {
+        // Reuse the probe itself for large ranges. Only small turns need a second read.
+        view = await legacyView(path, id, scanSignal, { turnId: first.id });
+        if (view === 'full') continue;
       }
+      if (view === 'summary' && (turns.length > 1 || (!first && !!cursor)))
+        throw new AppError('PROTOCOL_ERROR', 'Expected one turn in the history summary.', 502);
+      if (view === 'metadata') {
+        if (turns.length !== 1 || first?.itemsView !== 'notLoaded')
+          throw new AppError('HISTORY_LIMIT', 'This turn exceeds the display limit.', 413);
+        messages = [notice(first, false)];
+      } else {
+        messages = await hydrate(turns, view === 'summary');
+      }
+      if (!messages) {
+        if (turns.length === 1) {
+          expectedId = turns[0]!.id;
+          pageLimit = 1;
+        }
+        throw new AppError('HISTORY_LIMIT', 'This turn exceeds the display limit.', 413);
+      }
+    } catch (error) {
       // Some native threads materialize on their first turn.
       if (!continuation && unmaterializedThread(error))
         return {
@@ -177,57 +216,44 @@ export async function readConversationHistory(
           turns: [] as TurnInfo[],
           interruptedTurns: [] as string[],
         };
-      throw error;
-    }
-    const page = turnPage(response);
-    const turns = direction === 'newer' ? page.turns : page.turns.slice().reverse();
-    if (summary && turns.length !== 1)
-      throw new AppError('PROTOCOL_ERROR', 'Expected one turn in the history summary.', 502);
-    const messages = await hydrate(turns, summary);
-    if (messages) {
-      const latest = turns.at(-1);
-      const current = nativeThreadState(thread.status);
-      return {
-        messages,
-        olderCursor: historyCursor(
-          id,
-          direction === 'older' ? page.nextCursor : page.backwardsCursor,
-          'older',
-        ),
-        // Keep a resumable forward edge even at the live end, so a reader can
-        // catch up after the bounded live cache has moved beyond this page.
-        newerCursor: historyCursor(
-          id,
-          direction === 'newer' ? (page.nextCursor ?? cursor) : page.backwardsCursor,
-          'newer',
-        ),
-        hasNewer: direction === 'newer' ? !!page.nextCursor : !!cursor && !!page.backwardsCursor,
-        state: (activeTurn(current)
-          ? current
-          : terminal(latest?.status)
-            ? latest.status
-            : latest?.status === 'inProgress'
-              ? 'unknown'
-              : 'idle') as State,
-        turns: turns.map(nativeTurn),
-        interruptedTurns: turns
-          .filter((turn) => turn.status === 'failed' || turn.status === 'interrupted')
-          .map((turn) => turn.id),
-      };
-    }
-    if (legacy && !summary && turns.length === 1) {
-      summary = true;
+      if (
+        !(error instanceof AppError && error.code === 'HISTORY_LIMIT' && error.status === 413) ||
+        view === 'metadata'
+      )
+        throw error;
+      if (pageLimit > 1) pageLimit = Math.floor(pageLimit / 2);
+      else view = view === 'summary' || view === 'probe' ? 'metadata' : 'summary';
       continue;
     }
-    if (pageLimit === 1 || turns.length <= 1)
-      throw new AppError(
-        'HISTORY_LIMIT',
-        'This turn exceeds the display limit. Use the CLI to inspect this conversation.',
-        413,
-      );
-    // Re-read from the same native cursor. The successful, smaller page supplies
-    // its own next cursor, keeping older turns reachable without duplicates.
-    pageLimit = Math.max(1, Math.min(Math.floor(pageLimit / 2), turns.length - 1));
+    const latest = turns.at(-1);
+    const current = nativeThreadState(thread.status);
+    return {
+      messages,
+      olderCursor: historyCursor(
+        id,
+        direction === 'older' ? page.nextCursor : page.backwardsCursor,
+        'older',
+      ),
+      // Keep a resumable forward edge even at the live end, so a reader can
+      // catch up after the bounded live cache has moved beyond this page.
+      newerCursor: historyCursor(
+        id,
+        direction === 'newer' ? (page.nextCursor ?? cursor) : page.backwardsCursor,
+        'newer',
+      ),
+      hasNewer: direction === 'newer' ? !!page.nextCursor : !!cursor && !!page.backwardsCursor,
+      state: (activeTurn(current)
+        ? current
+        : terminal(latest?.status)
+          ? latest.status
+          : latest?.status === 'inProgress'
+            ? 'unknown'
+            : 'idle') as State,
+      turns: turns.map(nativeTurn),
+      interruptedTurns: turns
+        .filter((turn) => turn.status === 'failed' || turn.status === 'interrupted')
+        .map((turn) => turn.id),
+    };
   }
 }
 function historyCursor(id: string, cursor: unknown, direction: 'older' | 'newer') {

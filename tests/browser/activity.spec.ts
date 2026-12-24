@@ -1054,3 +1054,68 @@ test('shows the partial history notice without expanding work or replacing the r
     page.getByRole('note').filter({ hasText: '当前显示 Codex 提供的摘要' }),
   ).toBeVisible();
 });
+
+test('turn details load on demand, retry, page and open an image without navigating', async ({
+  page,
+}) => {
+  const { base } = await fixture(page, 0);
+  const turnId = base.thread.turnId!;
+  const root = base.context!.project.path;
+  const path = join(root, 'generated.png');
+  await writeFile(path, imagePng);
+  base.thread.messages.unshift({
+    kind: 'notice',
+    id: 'large-notice',
+    turnId,
+    status: 'historySummary',
+    detailCursor: '',
+    text: 'This turn exceeds the display limit.',
+  });
+  let requests = 0;
+  await page.route('**/history-details?*', (route) => {
+    requests++;
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get('turn')).toBe(turnId);
+    if (requests === 1)
+      return route.fulfill({
+        status: 409,
+        json: { error: { message: 'History changed. Reopen the turn.', code: 'HISTORY_CHANGED' } },
+      });
+    return route.fulfill({
+      json: params.get('page')
+        ? { entries: [{ kind: 'image', path }], next: null }
+        : {
+            entries: [
+              { kind: 'user', text: 'Additional prompt' },
+              { kind: 'assistant', text: 'Recovered reply' },
+              { kind: 'command', text: 'Command text' },
+            ],
+            next: 'more',
+          },
+    });
+  });
+  await page.reload();
+  const show = page.getByRole('button', { name: 'View turn details' });
+  await expect(show).toBeVisible();
+  expect(requests).toBe(0);
+  const input = page.getByLabel('Message Codex');
+  await input.fill('Keep my draft');
+  const url = page.url();
+  await show.click();
+  const dialog = page.getByRole('dialog', { name: 'Turn details' });
+  await expect(dialog.getByRole('alert')).toContainText('History changed');
+  await dialog.getByRole('button', { name: 'Retry' }).click();
+  await expect(dialog).toContainText('Recovered reply');
+  await expect(dialog.getByText('Command text')).not.toBeVisible();
+  await dialog.getByText('Command output').click();
+  await expect(dialog.getByText('Command text')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(show).toBeFocused();
+  await show.click();
+  await dialog.getByRole('button', { name: 'Next page' }).click();
+  await dialog.getByRole('button', { name: 'generated.png' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('#sidebar-context img').first()).toBeVisible();
+  await expect(page).toHaveURL(url);
+  await expect(input).toHaveValue('Keep my draft');
+});

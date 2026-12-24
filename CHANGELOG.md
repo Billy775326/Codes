@@ -2,9 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- Open **View turn details** on oversized turns with a local Codex log. Read messages and command previews in pages and open saved images in Files.
+
 ### Fixed
 
-- Open older conversations with oversized turns using a labeled Codex summary. Keep earlier and later turns accessible.
+- Check large legacy turns before loading the full response. Fall back to a labeled Codex summary or a position marker and keep adjacent turns accessible.
 
 ## [0.2.3] - 2026-12-23
 

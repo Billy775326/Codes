@@ -1,0 +1,65 @@
+.app .message.turn-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--muted);
+  gap: 4px 12px;
+}
+.turn-summary button,
+.turn-details button:not(.icon-button) {
+  color: var(--link);
+  padding: 5px 0;
+  text-align: start;
+}
+.turn-summary button:hover,
+.turn-details button:not(:disabled):hover {
+  text-decoration: underline;
+}
+.modal.turn-details {
+  width: min(700px, 100%);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+.turn-records {
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.turn-records section,
+.turn-records details {
+  border-top: 1px solid var(--line);
+  padding-block: 12px;
+}
+.turn-records strong,
+.turn-records small {
+  color: var(--muted);
+}
+.turn-records pre {
+  max-height: 40dvh;
+  overflow: auto;
+  background: var(--editor);
+  padding: 10px;
+}
+.turn-records summary {
+  cursor: pointer;
+}
+.turn-image,
+.turn-record-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.turn-image {
+  max-width: 100%;
+}
+.turn-image svg {
+  flex: none;
+}
+.turn-record-controls {
+  justify-content: center;
+  gap: 18px;
+}
