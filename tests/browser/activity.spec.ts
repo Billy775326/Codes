@@ -492,6 +492,35 @@ test('HTML preview explains an empty JavaScript app shell and keeps its source v
   await expect(preview.getByRole('group', { name: 'File lines' })).toContainText('/src/main.tsx');
 });
 
+test('script-rendered HTML links distinguish empty shells from pre-rendered content', async ({
+  page,
+}, testInfo) => {
+  const { base } = await fixture(page, 0);
+  const shell = testInfo.outputPath('shell.html');
+  const article = testInfo.outputPath('article.html');
+  const document = (body: string) =>
+    '<style>body{margin:0}</style><main><article id="scene" style="display:block">' +
+    body +
+    '</article></main><dialog><h2>Hidden notes</h2><button>Close</button></dialog>' +
+    '<script>document.body.textContent="unexpected script"</script>';
+  await writeFile(shell, document(''));
+  await writeFile(article, document('<h2>Reading study</h2>'));
+  base.thread.messages.find((message) => message.phase === 'final_answer')!.text =
+    `[Open shell](sandbox:${shell})\n\n[Open article](sandbox:${article})`;
+  await reconnectUpdates(page);
+  const panel = page.getByRole('region', { name: 'File preview', exact: true });
+  await page.getByRole('button', { name: 'Open shell', exact: true }).click();
+  await expect(panel.getByRole('status')).toContainText('Open the original HTML');
+  await expect(panel.locator('iframe')).toHaveCount(0);
+  await expect(panel.locator('.file-lines')).toContainText('<script>');
+  await expect(panel.getByRole('link', { name: 'Download' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open article', exact: true }).click();
+  const frame = panel.frameLocator('iframe');
+  await expect(frame.getByRole('heading', { name: 'Reading study' })).toBeVisible();
+  await expect(frame.getByText('Hidden notes')).toHaveCount(0);
+  await expect(frame.getByText('unexpected script')).toHaveCount(0);
+});
+
 test('HTML reply links and visualization references open the preview in one click', async ({
   page,
 }, testInfo) => {

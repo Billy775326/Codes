@@ -27,15 +27,22 @@ function htmlPreviewIssue(html: string) {
   template.innerHTML = html;
   const content = template.content;
   const hasScript = !!content.querySelector('script');
+  const hasInlineScript = !!content.querySelector('script:not([src])');
+  const hasStyles = !!content.querySelector('style, [style]');
+  // Styles and dialog contents can be the only text in an empty app shell.
+  // The sandbox strips dialogs, embedded documents and non-HTML subtrees.
   for (const element of content.querySelectorAll(
-    'script, title, meta, link, base, template, noscript',
+    'script, title, meta, link, base, template, noscript, style, dialog, iframe, object, svg, math, [hidden]',
   ))
     element.remove();
   if (
     content.textContent?.trim() ||
-    content.querySelector('style, [style], img, hr, input, button, select, progress, table')
+    content.querySelector('img, hr, input:not([type="hidden"]), button, select, progress') ||
+    (!hasScript && hasStyles)
   )
     return;
+  if (hasInlineScript)
+    return 'This page needs JavaScript to render. Open the original HTML in a browser if you trust it.';
   return hasScript
     ? 'This page needs JavaScript to render. Open the running app to see the page.'
     : 'No visible static HTML to preview.';

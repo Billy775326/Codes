@@ -1028,6 +1028,8 @@ export const simplifiedChinese: Readonly<Record<string, string>> = {
   'This message has already started.': '这条消息已开始处理。',
   'This message is no longer waiting. Your local edit was not submitted; copy it before closing.':
     '该消息已离开等待状态，编辑尚未提交。关闭前可以复制内容。',
+  'This page needs JavaScript to render. Open the original HTML in a browser if you trust it.':
+    '此页面需要 JavaScript 才能显示。若信任该文件，请用浏览器打开 HTML 原件。',
   'This page needs JavaScript to render. Open the running app to see the page.':
     '此页面需要 JavaScript 才能渲染。请在运行中的应用里查看页面。',
   'This request timed out.': '此请求超时。',

@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Explain when an HTML file needs JavaScript instead of showing a blank preview for styles and hidden dialogs.
 - Check large legacy turns before loading the full response. Fall back to a labeled Codex summary or a position marker and keep adjacent turns accessible.
 
 ## [0.2.3] - 2026-12-23

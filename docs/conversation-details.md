@@ -35,7 +35,7 @@ Links outside the current project and hidden files omitted from the list open in
 
 For an explicit host path, use **Open server path**. Paths outside the usual project scope show a warning and are read-only. Opening files requires a signed-in browser and filesystem access under the service account. The embedded raster media endpoint restricts access to its preview scope.
 
-HTML files and local visualization links open directly in the HTML preview. Use **Preview HTML** to expand an HTML code block. The sandbox displays static markup, inline CSS, and embedded raster images. Applications that require JavaScript can still be inspected as source.
+HTML files and local visualization links open directly in the HTML preview. Use **Preview HTML** to expand an HTML code block. The sandbox displays static markup, inline CSS, and embedded raster images. Scripts in the file do not run. To preview a self-contained demo, include the initial content in its HTML. If the page needs JavaScript, inspect the source or download a trusted file and open it in a browser.
 
 ## Read a turn's work history
 
