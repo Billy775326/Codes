@@ -15,8 +15,8 @@ import {
   type ProjectFilePage,
   type ProjectFileReferenceAttachment,
 } from '../../shared/project-files';
-import type { FileContent } from '../../shared/types';
-import { ApiError, message, request } from '../api';
+import { limits, type FileContent } from '../../shared/types';
+import { ApiError, message, readHtmlPreview, request } from '../api';
 import { fileBrowserUrl, projectFileUrl } from './file-browser';
 import { ProjectFileControls } from './ProjectFileControls';
 import { BrowserImagePreview, HtmlPreview } from '../ContentPreview';
@@ -201,6 +201,26 @@ function TextPreview({ file, attachment }: { file: FileContent; attachment?: Att
   );
 }
 
+function LargeHtmlPreview({ url }: { url: string }) {
+  const { t } = useInterfaceLanguage();
+  const { result, reload } = useFileRead<string>(
+    undefined,
+    url,
+    undefined,
+    undefined,
+    'preview',
+    readHtmlPreview,
+  );
+  if (!result)
+    return (
+      <p className="file-state" role="status">
+        {t('Loading file…')}
+      </p>
+    );
+  if ('error' in result) return <ReadError error={result.error} retry={reload} />;
+  return <HtmlPreview html={result.value} initiallyOpen />;
+}
+
 function SamplePreview({ path, showHidden, projectId, onScopeWarning }: FileContentsProps) {
   const { t } = useInterfaceLanguage();
   const { result, reload } = useFileRead<FileSample>(
@@ -218,6 +238,15 @@ function SamplePreview({ path, showHidden, projectId, onScopeWarning }: FileCont
   const sample = result.value;
   return (
     <div className="file-preview-scroll file-sample">
+      {sample.kind === 'text' &&
+        previewKind(path) === 'html' &&
+        (sample.size <= limits.htmlPreview ? (
+          <LargeHtmlPreview url={fileBrowserUrl('download', path, showHidden, projectId)} />
+        ) : (
+          <p role="status" className="file-state">
+            {t('This HTML is too large to preview.')}
+          </p>
+        ))}
       <div className="file-state">
         {sample.kind === 'archive'
           ? t('Archive contents')

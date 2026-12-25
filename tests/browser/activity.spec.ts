@@ -492,6 +492,45 @@ test('HTML preview explains an empty JavaScript app shell and keeps its source v
   await expect(preview.getByRole('group', { name: 'File lines' })).toContainText('/src/main.tsx');
 });
 
+test('large standalone HTML links keep a sandboxed preview above the bounded source sample', async ({
+  page,
+}, testInfo) => {
+  const { base } = await fixture(page, 0);
+  const large = testInfo.outputPath('portrait.HTML');
+  const oversized = testInfo.outputPath('oversized.htm');
+  const prefix = '<style>main {color:rgb(12, 34, 56)} /*' + 'x'.repeat(620000) + '*/</style>';
+  await writeFile(
+    large,
+    prefix +
+      '<main><h2>Kyoto walk</h2><form class="message" action="/unexpected"><input disabled placeholder="Message"></form></main><script>document.body.remove()</script>',
+  );
+  await writeFile(oversized, 'x'.repeat(8 * 1024 * 1024 + 1));
+  base.thread.messages.find((m) => m.phase === 'final_answer')!.text =
+    `[Open large](sandbox:${large})\n\n[Open oversized](sandbox:${oversized})`;
+  const streams: string[] = [];
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (url.searchParams.get('kind') === 'download') streams.push(url.searchParams.get('path')!);
+  });
+  await reconnectUpdates(page);
+  const panel = page.getByRole('region', { name: 'File preview', exact: true });
+  await page.getByRole('button', { name: 'Open large', exact: true }).click();
+  const frame = panel.frameLocator('iframe');
+  await expect(frame.getByRole('heading', { name: 'Kyoto walk' })).toHaveCSS(
+    'color',
+    'rgb(12, 34, 56)',
+  );
+  await expect(frame.locator('form')).toHaveCount(0);
+  await expect(frame.getByPlaceholder('Message')).toBeDisabled();
+  await expect(panel.locator('pre')).not.toContainText('Kyoto walk');
+  await expect(panel.getByText('Preview truncated.')).toBeVisible();
+  await page.getByRole('button', { name: 'Open oversized', exact: true }).click();
+  await expect(panel.getByRole('status')).toHaveText('This HTML is too large to preview.');
+  await expect(panel.getByRole('link', { name: 'Download' })).toBeVisible();
+  await expect(panel.locator('iframe')).toHaveCount(0);
+  expect(streams).toEqual([large]);
+});
+
 test('script-rendered HTML links distinguish empty shells from pre-rendered content', async ({
   page,
 }, testInfo) => {

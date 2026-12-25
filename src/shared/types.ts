@@ -261,6 +261,7 @@ export interface Snapshot {
 export const limits = {
   body: 256 * 1024,
   file: 256 * 1024,
+  htmlPreview: 8 * 1024 * 1024,
   uploadedFile: 64 * 1024,
   uploadedFiles: 512,
   item: 128 * 1024,

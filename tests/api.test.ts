@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { request, onAuthenticationRequired } from '../src/web/api';
+import { request, onAuthenticationRequired, readHtmlPreview } from '../src/web/api';
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -220,4 +220,40 @@ it('treats an interrupted response body as a retryable connection failure rather
   stream.send(new TextEncoder().encode('{'));
   stream.fail(new TypeError('Connection closed before the response completed'));
   await checked;
+});
+
+it('bounds streamed HTML even without a reliable size and handles split UTF-8', async () => {
+  const load = (chunks: Uint8Array[], length?: string) => {
+    const body = new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(body, {
+            headers: {
+              'content-type': 'application/octet-stream',
+              ...(length ? { 'content-length': length } : {}),
+            },
+          }),
+      ),
+    );
+    return readHtmlPreview('/file-browser', new AbortController().signal);
+  };
+  const bytes = new TextEncoder().encode('<main>旅</main>');
+  await expect(load([bytes.slice(0, 7), bytes.slice(7)])).resolves.toMatchObject({
+    value: '<main>旅</main>',
+  });
+  await expect(load([bytes.slice(0, 7)])).rejects.toMatchObject({ code: 'HTML_ENCODING' });
+  await expect(load([bytes], String(8 * 1024 * 1024 + 1))).rejects.toMatchObject({
+    code: 'FILE_LIMIT',
+  });
+  await expect(load([new Uint8Array(8 * 1024 * 1024 + 1)])).rejects.toMatchObject({
+    code: 'FILE_LIMIT',
+  });
+  await expect(load([new Uint8Array([0])])).rejects.toMatchObject({ code: 'HTML_ENCODING' });
 });

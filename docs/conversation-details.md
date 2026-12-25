@@ -20,7 +20,7 @@ In a narrow panel, select a file to open its preview and choose **Back to files*
 | PNG, JPEG, WebP, GIF, BMP        | Inline raster image up to 8 MiB and 24 megapixels                           |
 | DOC, DOCX                        | Read-only Word body text up to 80,000 characters, from an input up to 8 MiB |
 | PDF                              | Browser PDF viewer, up to 32 MiB, with **Open PDF** for a separate tab      |
-| HTML and HTM                     | Sandboxed visual preview and the original source                            |
+| HTML and HTM                     | Sandboxed UTF-8 preview up to 8 MiB. Source excerpt above 256 KiB           |
 | ZIP and ZIP-based formats        | Up to 200 names from the archive directory. Entries stay compressed.        |
 | Large text and BOM-marked UTF-16 | First 16 KiB of text                                                        |
 | Other binary formats             | File size and a hexadecimal sample of up to 256 bytes                       |

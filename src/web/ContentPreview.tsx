@@ -21,7 +21,7 @@ import { InteractionDialog } from './InteractionDialog';
 import './content-preview.css';
 
 function htmlPreviewIssue(html: string) {
-  if (html.length > limits.file) return 'This HTML is too large to preview.';
+  if (html.length > limits.htmlPreview) return 'This HTML is too large to preview.';
   // Parse into inert content. The sandbox still owns how renderable markup is sanitized.
   const template = document.createElement('template');
   template.innerHTML = html;

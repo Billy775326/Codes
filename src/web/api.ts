@@ -1,3 +1,5 @@
+import { limits } from '../shared/types';
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -145,6 +147,53 @@ export function request<T>(
 ) {
   return sendRequest<T>(path, init, signal, undefined, idleTimeoutMs);
 }
+// Use the authenticated binary stream. Large HTML never enters the text cache or a JSON envelope.
+export function readHtmlPreview(path: string, signal: AbortSignal) {
+  return sendRequest(path, {}, signal, async (response) => {
+    const body = response.body;
+    if (!body || response.headers.get('content-type') !== 'application/octet-stream') {
+      await body?.cancel();
+      throw new ApiError('The service returned an invalid response.', 'INVALID_RESPONSE');
+    }
+    const tooLarge = () => new ApiError('This HTML is too large to preview.', 'FILE_LIMIT');
+    if (Number(response.headers.get('content-length')) > limits.htmlPreview) {
+      await body.cancel();
+      throw tooLarge();
+    }
+    const reader = body.getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const invalidText = () => new ApiError('HTML preview requires UTF-8 text.', 'HTML_ENCODING');
+    const parts: string[] = [];
+    const append = (chunk?: Uint8Array) => {
+      try {
+        parts.push(decoder.decode(chunk, { stream: !!chunk }));
+      } catch (error) {
+        if (error instanceof TypeError) throw invalidText();
+        throw error;
+      }
+    };
+    let bytes = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > limits.htmlPreview) throw tooLarge();
+        append(value);
+      }
+      append();
+    } catch (error) {
+      await reader.cancel().catch(() => {});
+      throw error;
+    } finally {
+      reader.releaseLock();
+    }
+    const text = parts.join('');
+    if (text.includes('\0')) throw invalidText();
+    return { value: text, outsideScope: false };
+  });
+}
+
 export function downloadDatabaseBackup(signal: AbortSignal) {
   return sendRequest('/settings/backup', { method: 'POST' }, signal, async (response) => {
     const name = response.headers

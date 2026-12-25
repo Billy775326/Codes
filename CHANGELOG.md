@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Keep HTML previews available for self-contained files up to 8 MiB, including pages with embedded images. Larger files retain the source excerpt and download.
 - Explain when an HTML file needs JavaScript instead of showing a blank preview for styles and hidden dialogs.
 - Check large legacy turns before loading the full response. Fall back to a labeled Codex summary or a position marker and keep adjacent turns accessible.
 

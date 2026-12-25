@@ -1024,6 +1024,7 @@ export const simplifiedChinese: Readonly<Record<string, string>> = {
   'This change preview is incomplete. Inspect the workspace for the full patch.':
     '变更预览不完整，完整补丁请在工作区查看。',
   'This conversation is archived. Restore it to continue.': '该会话已归档，恢复后可继续。',
+  'HTML preview requires UTF-8 text.': 'HTML 预览需要 UTF-8 文本。',
   'This HTML is too large to preview.': '此 HTML 文件过大，无法预览。',
   'This message has already started.': '这条消息已开始处理。',
   'This message is no longer waiting. Your local edit was not submitted; copy it before closing.':
